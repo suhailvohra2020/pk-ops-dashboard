@@ -8,6 +8,7 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
+import { containsText } from "../services/search.server";
 import { importCostsCsv, syncShopifyCosts } from "../services/costs.server";
 import { downloadFile } from "../lib/download";
 import { formatPKR } from "../lib/format";
@@ -23,7 +24,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const page = Math.max(1, parseInt(sp.get("page") ?? "1", 10) || 1);
 
   const and: Prisma.ProductCostWhereInput[] = [{ shop }];
-  if (q) and.push({ OR: [{ productTitle: { contains: q } }, { sku: { contains: q } }, { variantTitle: { contains: q } }] });
+  if (q) and.push({ OR: [{ productTitle: containsText(q) }, { sku: containsText(q) }, { variantTitle: containsText(q) }] });
   if (missing) and.push({ manualCost: null, shopifyCost: null });
   const where = { AND: and };
 

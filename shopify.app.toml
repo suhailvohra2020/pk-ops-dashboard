@@ -8,7 +8,9 @@ name = "pk-ops-dashboard"
 [access_scopes]
 # Read-only: this app never changes anything in your store.
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_orders,read_all_orders,read_customers,read_products,read_inventory,read_fulfillments,read_returns,read_merchant_managed_fulfillment_orders"
+# read_all_orders (orders older than 60 days) is NOT listed yet: Shopify must approve it first
+# (Dev Dashboard -> app -> Settings -> Access requests -> Read all orders). Add it here after approval.
+scopes = "read_orders,read_customers,read_products,read_inventory,read_fulfillments,read_returns,read_merchant_managed_fulfillment_orders"
 
 [webhooks]
 api_version = "2027-01"

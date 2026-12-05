@@ -8,6 +8,7 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
+import { containsText } from "../services/search.server";
 import { getSettings } from "../services/couriers/accounts.server";
 import { refreshDueTracking } from "../services/tracking.server";
 import { COURIERS, courierName } from "../lib/couriers";
@@ -33,7 +34,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   if (filters.view === "active") and.push({ status: { notIn: ["DELIVERED", "RETURNED_TO_SHIPPER", "CANCELLED"] } });
   if (filters.courier) and.push({ courierCode: filters.courier });
   if (filters.status) and.push({ status: filters.status });
-  if (filters.q) and.push({ OR: [{ trackingNumber: { contains: filters.q } }, { order: { name: { contains: filters.q } } }] });
+  if (filters.q) and.push({ OR: [{ trackingNumber: containsText(filters.q) }, { order: { name: containsText(filters.q) } }] });
   const where: Prisma.ShipmentWhereInput = { AND: and };
 
   const [rows, total, stuckCount, settings] = await Promise.all([

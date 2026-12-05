@@ -82,7 +82,8 @@ export async function importCostsCsv(shop: string, text: string) {
 export async function costsCsv(shop: string): Promise<string> {
   const rows = await db.productCost.findMany({ where: { shop }, orderBy: [{ productTitle: "asc" }, { variantTitle: "asc" }] });
   const esc = (v: unknown) => {
-    const s = v === null || v === undefined ? "" : String(v);
+    let s = v === null || v === undefined ? "" : String(v);
+    if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`; // block Excel formula injection
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = ["variant_id,sku,product,variant,shopify_cost,cost"];

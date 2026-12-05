@@ -8,6 +8,7 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
+import { containsText } from "../services/search.server";
 import { REASON_CATEGORIES, reasonLabel } from "../lib/reasons";
 import { dateRangeFromParams, formatDate, formatPKR } from "../lib/format";
 
@@ -26,7 +27,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const and: Prisma.RefundWhereInput[] = [inRange];
   if (category === "none") and.push({ reasonCategory: null });
   else if (category) and.push({ reasonCategory: category });
-  if (q) and.push({ order: { name: { contains: q } } });
+  if (q) and.push({ order: { name: containsText(q) } });
   const where: Prisma.RefundWhereInput = { AND: and };
 
   const ordersInRange: Prisma.OrderWhereInput = { shop, createdAt: { gte: range.gte, lte: range.lte } };

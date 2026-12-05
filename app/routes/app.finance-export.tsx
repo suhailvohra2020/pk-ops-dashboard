@@ -31,7 +31,9 @@ const ORDER_COLUMNS: { key: keyof OrderRow; header: string; money?: boolean }[] 
 const cell = (r: OrderRow, k: keyof OrderRow) => (k === "status" ? statusMeta(r.status).label : k === "earned" ? (r.earned ? "Yes" : "No") : r[k]);
 
 function csvEscape(v: unknown): string {
-  const s = v === null || v === undefined ? "" : String(v);
+  let s = v === null || v === undefined ? "" : String(v);
+  // Text starting with = + - @ would run as a formula in Excel (e.g. a malicious customer name).
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

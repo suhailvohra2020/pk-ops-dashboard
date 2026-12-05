@@ -4,6 +4,10 @@ import { ServerRouter } from "react-router";
 import { createReadableStreamFromReadable } from "@react-router/node";
 import { isbot } from "isbot";
 import { addDocumentResponseHeaders } from "./shopify.server";
+import { startScheduler } from "./services/scheduler.server";
+
+// Background sync every 15 minutes in production (only when ENABLE_SCHEDULER=true).
+startScheduler();
 
 export const streamTimeout = 5000;
 

@@ -1,3 +1,13 @@
 .cache
 build
 node_modules
+.git
+.shopify
+.react-router
+# Secrets and local data must never go into the server image
+.env
+.env.*
+prisma/dev.sqlite
+prisma/dev.sqlite-journal
+*.sqlite
+docs

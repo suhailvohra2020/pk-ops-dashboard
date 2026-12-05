@@ -6,6 +6,7 @@ import type { Prisma } from "@prisma/client";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
+import { containsText } from "../services/search.server";
 import { SyncCard } from "../components/SyncCard";
 import { getSyncInfo } from "../services/syncInfo.server";
 import { COURIERS, courierName } from "../lib/couriers";
@@ -43,10 +44,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const q = filters.q;
     const digits = q.replace(/\D/g, "");
     const or: Prisma.OrderWhereInput[] = [
-      { name: { contains: q } },
-      { trackingNumber: { contains: q } },
-      { shipments: { some: { trackingNumber: { contains: q } } } },
-      { customerName: { contains: q } },
+      { name: containsText(q) },
+      { trackingNumber: containsText(q) },
+      { shipments: { some: { trackingNumber: containsText(q) } } },
+      { customerName: containsText(q) },
     ];
     if (digits.length >= 1 && digits.length <= 9) or.push({ orderNumber: Number(digits) });
     if (digits.length >= 7) or.push({ phoneDigits: { contains: digits.slice(-10) } });

@@ -48,7 +48,8 @@ export default function Home() {
   const { stats, sync } = useLoaderData<typeof loader>();
   return (
     <s-page heading="Order & courier dashboard">
-      <s-button slot="primary-action" href="/app/orders">View orders</s-button>
+      <s-button slot="primary-action" href="/app/finance">Finance & profit</s-button>
+      <s-button slot="secondary-actions" href="/app/orders">View orders</s-button>
       <s-section heading="Last 30 days">
         <s-grid gridTemplateColumns="repeat(auto-fit, minmax(160px, 1fr))" gap="base">
           <Stat label="Orders" value={stats.orders30} />

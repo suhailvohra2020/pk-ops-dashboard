@@ -243,6 +243,21 @@ model AppSettings {
   updatedAt          DateTime @updatedAt
 }
 
+// ---------- Product costs (COGS) ----------
+model ProductCost {
+  shop         String
+  variantId    String // Shopify ProductVariant GID
+  productTitle String
+  variantTitle String?
+  sku          String?
+  manualCost   Float? // what you entered / imported (wins)
+  shopifyCost  Float? // Shopify "Cost per item"
+  updatedAt    DateTime @updatedAt
+
+  @@id([shop, variantId])
+  @@index([shop, sku])
+}
+
 // ---------- Courier settlement CSV imports ----------
 model SettlementImport {
   id          String   @id @default(cuid())

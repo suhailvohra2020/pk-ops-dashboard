@@ -127,6 +127,22 @@ export const ORDER_DETAILS_QUERY = `#graphql
   }
 `;
 
+// Product variants with Shopify's "Cost per item" (needs read_products + read_inventory).
+export const VARIANT_COSTS_QUERY = `#graphql
+  query VariantCosts($after: String) {
+    productVariants(first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        id
+        sku
+        title
+        product { title }
+        inventoryItem { unitCost { amount } }
+      }
+    }
+  }
+`;
+
 // Bulk operation (full history import). Bulk queries use edges/node and no `first` on connections.
 export const BULK_ORDERS_QUERY = `
   {

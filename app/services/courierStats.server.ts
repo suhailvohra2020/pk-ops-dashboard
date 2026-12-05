@@ -14,9 +14,9 @@ import { courierName } from "../lib/couriers";
 import { FINAL_STATUSES } from "../lib/status";
 import { mapStatusText } from "./couriers/statusText";
 import { getSettings } from "./couriers/accounts.server";
+import { shipmentMoney } from "./charges.server";
 
 const IN_TRANSIT = new Set(["BOOKED", "PICKED_UP", "IN_TRANSIT", "OUT_FOR_DELIVERY", "UNKNOWN"]);
-const RETURNED = new Set(["RETURN_IN_TRANSIT", "RETURNED_TO_SHIPPER"]);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export type CourierTotals = {
@@ -107,12 +107,8 @@ export async function computeCourierReport(shop: string, from: Date, to: Date) {
     totals.set(code, t);
     const def = defaults.get(code);
     const o = s.order;
-    const isCod = o.paymentType === "COD";
-    const expectedCod = isCod ? (o.currentTotal || (o.cancelledAt ? 0 : o.total)) : 0;
-    const codAmount = s.codAmount ?? expectedCod;
-    const delivered = s.status === "DELIVERED";
-    const returned = RETURNED.has(s.status);
-    const cancelled = s.status === "CANCELLED";
+    const m = shipmentMoney(s, o, def);
+    const { isCod, expectedCod, codAmount, delivered, returned, cancelled } = m;
 
     t.shipments++;
     if (delivered) t.delivered++;
@@ -121,34 +117,13 @@ export async function computeCourierReport(shop: string, from: Date, to: Date) {
     else if (cancelled) t.cancelled++;
     else if (IN_TRANSIT.has(s.status)) t.inTransit++;
 
-    // Charges
-    let estimated = false;
-    let shipping = 0;
-    if (!cancelled) {
-      if (s.shippingCharge !== null) shipping = s.shippingCharge;
-      else if (def?.defaultShipping) {
-        shipping = def.defaultShipping;
-        estimated = true;
-      }
-    }
-    let returnCharge = s.returnCharge ?? 0;
-    if (returned && s.returnCharge === null && def?.defaultReturn) {
-      returnCharge = def.defaultReturn;
-      estimated = true;
-    }
-    let codFee = s.codFee ?? 0;
-    if (delivered && isCod && s.codFee === null && (def?.codFeePercent || def?.codFeeFlat)) {
-      codFee = (codAmount * (def.codFeePercent ?? 0)) / 100 + (def.codFeeFlat ?? 0);
-      estimated = true;
-    }
-    if (estimated) t.estimatedCharges++;
-
-    const collected = delivered && isCod ? codAmount : 0;
+    if (m.estimated) t.estimatedCharges++;
+    const collected = m.collected;
     t.codCollected += collected;
-    t.shippingCharges += shipping;
-    t.returnCharges += returnCharge;
-    t.codFees += codFee;
-    if (s.codPaid) t.paid += s.codPaidAmount ?? Math.max(0, collected - shipping - returnCharge - codFee);
+    t.shippingCharges += m.shipping;
+    t.returnCharges += m.returnCharge;
+    t.codFees += m.codFee;
+    if (s.codPaid) t.paid += s.codPaidAmount ?? Math.max(0, collected - m.shipping - m.returnCharge - m.codFee);
     if (delivered && isCod && !s.codPaid) t.unpaidCodParcels++;
 
     // ---------- Reconciliation checks ----------

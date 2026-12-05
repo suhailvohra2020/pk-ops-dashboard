@@ -17,7 +17,15 @@
 
 import type { DeliveryStatus } from "../../lib/status";
 import { requestJson, withRetry } from "./http.server";
-import { CourierError, type CourierAdapter, type Credentials, type TrackingEvent, type TrackingResult } from "./types";
+import { mapStatusText, parseAmount, parsePkDate } from "./statusText";
+import {
+  CourierError,
+  type CourierAdapter,
+  type Credentials,
+  type PaymentInfo,
+  type TrackingEvent,
+  type TrackingResult,
+} from "./types";
 
 const HOSTS: Record<string, string> = {
   production: "https://ociconnect.tcscourier.com",
@@ -61,22 +69,8 @@ async function getBearer(creds: Credentials, force = false): Promise<string> {
 }
 
 // ---------- Status mapping ----------
-/** Map TCS wording (and delivery code) to our normalized status. Order of checks matters. */
-export function mapTcsStatus(text: string | null | undefined, code?: string | null): DeliveryStatus {
-  const t = (text ?? "").toLowerCase();
-  if (code === "OK") return "DELIVERED";
-  if (/return(ed)?\s+(to\s+)?(shipper|origin|sender)|rts\b|return delivered/.test(t)) return "RETURNED_TO_SHIPPER";
-  if (/\bdelivered\b/.test(t) && !/not delivered|undelivered/.test(t)) return "DELIVERED";
-  if (/return/.test(t)) return "RETURN_IN_TRANSIT";
-  if (/out for delivery|on route|with courier for delivery/.test(t)) return "OUT_FOR_DELIVERY";
-  if (/refus|not available|unavailable|unable|incomplete address|wrong address|closed|attempt|failed|not deliver|undeliver|cancel/.test(t))
-    return "DELIVERY_FAILED";
-  if (/arriv|depart|transit|dispatch|forward|hub|facility|received at|awaiting receiver|collection/.test(t))
-    return "IN_TRANSIT";
-  if (/picked|pick up|pickup/.test(t)) return "PICKED_UP";
-  if (/book|information received|shipment created/.test(t)) return "BOOKED";
-  return "UNKNOWN";
-}
+/** TCS gives wording (and a delivery code like "OK"); the shared keyword mapper handles both. */
+export const mapTcsStatus = mapStatusText;
 
 const MONTHS: Record<string, number> = {
   jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
@@ -155,7 +149,7 @@ export function parseTcsTracking(cn: string, j: any): TrackingResult {
       reason: status === "DELIVERED" ? (d.recievedby ? `Received by ${d.recievedby}` : null) : String(d.status).trim(),
     });
   }
-  events.sort((a, b) => b.at.getTime() - a.at.getTime()); // newest first
+  events.sort((a, b) => (b.at?.getTime() ?? 0) - (a.at?.getTime() ?? 0)); // newest first
 
   // Current status: prefer "Current Status: X" from the summary, else newest known event.
   const current = summary.match(/Current Status:\s*([^\n]+)/i)?.[1]?.trim() ?? null;
@@ -172,6 +166,74 @@ export function parseTcsTracking(cn: string, j: any): TrackingResult {
     rawStatus: current ?? events[0]?.rawStatus ?? null,
     deliveredAt,
     events,
+    raw: j,
+  };
+}
+
+// ---------- E-com access token (username/password), used by the payment APIs ----------
+const ecomCache = new Map<string, { token: string; expiresAt: number }>();
+
+async function getEcomToken(creds: Credentials): Promise<string | null> {
+  if (!creds.username || !creds.password) return null;
+  const cacheKey = `${host(creds)}|${creds.username}`;
+  const cached = ecomCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
+  const res = await withRetry(() =>
+    requestJson({
+      method: "GET",
+      url: `${host(creds)}/ecom/api/authentication/token`,
+      body: { username: creds.username, password: creds.password },
+    }),
+  );
+  const token: string | undefined = res.json?.accesstoken ?? res.json?.accessToken;
+  if (!token) throw new CourierError(`TCS e-com login failed (HTTP ${res.status}). Check the e-com username/password.`);
+  const expiry = Date.parse(res.json?.expiry ?? "");
+  ecomCache.set(cacheKey, { token, expiresAt: Number.isFinite(expiry) ? expiry : Date.now() + 30 * 60_000 });
+  return token;
+}
+
+// ---------- Payment status (per CN) ----------
+// GET {host}/ecom/api/Payment/status  body { customerno, consignmentno }  (+ accesstoken if you gave e-com login)
+// Response detail[]: "cn status", "payment status" (Y/N), "amount paid", "delivery charges", "payment date" (dd/mm/yyyy)
+async function getPayment(cn: string, creds: Credentials): Promise<PaymentInfo | null> {
+  if (!creds.customerNo) throw new CourierError("TCS account / customer number is not set (Settings → TCS).");
+  const accesstoken = await getEcomToken(creds);
+  const call = async (bearer: string) =>
+    withRetry(() =>
+      requestJson({
+        method: "GET",
+        url: `${host(creds)}/ecom/api/Payment/status`,
+        headers: { Authorization: `Bearer ${bearer}` },
+        body: { customerno: creds.customerNo, consignmentno: cn, ...(accesstoken ? { accesstoken } : {}) },
+      }),
+    );
+  let res = await call(await getBearer(creds));
+  if (res.status === 401 || res.status === 403) res = await call(await getBearer(creds, true));
+  if (res.status === 401 || res.status === 403) {
+    throw new CourierError(`TCS refused the payment request (HTTP ${res.status}). Ask TCS for Payment API access.`);
+  }
+  if (res.status >= 400 || !res.json) {
+    throw new CourierError(`TCS payment error (HTTP ${res.status}): ${res.text.slice(0, 200)}`, res.status >= 500);
+  }
+  return parseTcsPayment(cn, res.json);
+}
+
+export function parseTcsPayment(cn: string, j: any): PaymentInfo | null {
+  const rows: any[] = Array.isArray(j?.detail) ? j.detail : [];
+  const d = rows.find((r) => String(r?.["cn by courier"] ?? "") === cn) ?? rows[0];
+  if (!d) return null; // "Invalid CN" or not invoiced yet
+  const paidAmount = parseAmount(d["amount paid"]);
+  const flag = String(d["payment status"] ?? "").toUpperCase();
+  return {
+    codAmount: null, // not in this API; we use the Shopify order total
+    paid: flag === "Y" || (paidAmount ?? 0) > 0,
+    paidAmount: paidAmount && paidAmount > 0 ? paidAmount : null,
+    paidAt: parsePkDate(d["payment date"]),
+    paymentRef: null,
+    shippingCharge: parseAmount(d["delivery charges"]),
+    returnCharge: null, // not in this API; use the default return charge or a settlement CSV
+    codFee: null,
+    courierStatus: d["cn status"] ?? null,
     raw: j,
   };
 }
@@ -198,4 +260,5 @@ export const tcsAdapter: CourierAdapter = {
     { key: "customerNo", label: "TCS account / customer number", type: "text", helpText: "Your TCS account number" },
   ],
   getTracking,
+  getPayment,
 };

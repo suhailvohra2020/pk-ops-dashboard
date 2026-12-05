@@ -27,9 +27,25 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       ...(await getCourierAccountForForm(shop, a.code)),
     })),
   );
+  const rates = await db.courierAccount.findMany({ where: { shop } });
   return {
-    settings: { stuckDays: settings.stuckDays, trackingWindowDays: settings.trackingWindowDays },
+    settings: {
+      stuckDays: settings.stuckDays,
+      trackingWindowDays: settings.trackingWindowDays,
+      paymentDueDays: settings.paymentDueDays,
+    },
     couriers,
+    rates: Object.values(ADAPTERS).map((a) => {
+      const r = rates.find((x) => x.code === a.code);
+      return {
+        code: a.code,
+        name: a.name,
+        defaultShipping: r?.defaultShipping ?? null,
+        defaultReturn: r?.defaultReturn ?? null,
+        codFeePercent: r?.codFeePercent ?? null,
+        codFeeFlat: r?.codFeeFlat ?? null,
+      };
+    }),
     encryptionReady: !!process.env.ENCRYPTION_KEY,
   };
 };
@@ -41,7 +57,7 @@ type ActionResult = {
     found: boolean;
     status: string;
     rawStatus: string | null;
-    events: { at: string; rawStatus: string; location: string | null }[];
+    events: { at: string | null; rawStatus: string; location: string | null }[];
     raw: string;
   };
 };
@@ -55,12 +71,32 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
   if (intent === "general") {
     const stuckDays = Math.min(60, Math.max(1, parseInt(String(form.get("stuckDays")), 10) || 4));
     const trackingWindowDays = Math.min(730, Math.max(7, parseInt(String(form.get("trackingWindowDays")), 10) || 60));
+    const paymentDueDays = Math.min(90, Math.max(1, parseInt(String(form.get("paymentDueDays")), 10) || 7));
     await db.appSettings.upsert({
       where: { shop },
-      create: { shop, stuckDays, trackingWindowDays },
-      update: { stuckDays, trackingWindowDays },
+      create: { shop, stuckDays, trackingWindowDays, paymentDueDays },
+      update: { stuckDays, trackingWindowDays, paymentDueDays },
     });
     return { ok: true, message: "Settings saved" };
+  }
+
+  if (intent === "rates") {
+    const num = (k: string) => {
+      const v = String(form.get(k) ?? "").trim();
+      if (v === "") return null;
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? n : null;
+    };
+    const code = String(form.get("courier") ?? "");
+    if (!getAdapter(code)) return { ok: false, message: "Unknown courier" };
+    const data = {
+      defaultShipping: num("defaultShipping"),
+      defaultReturn: num("defaultReturn"),
+      codFeePercent: num("codFeePercent"),
+      codFeeFlat: num("codFeeFlat"),
+    };
+    await db.courierAccount.upsert({ where: { shop_code: { shop, code } }, create: { shop, code, ...data }, update: data });
+    return { ok: true, message: "Default rates saved" };
   }
 
   const code = String(form.get("courier") ?? "");
@@ -92,7 +128,7 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
           found: r.found,
           status: r.status,
           rawStatus: r.rawStatus,
-          events: r.events.map((e) => ({ at: e.at.toISOString(), rawStatus: e.rawStatus, location: e.location ?? null })),
+          events: r.events.map((e) => ({ at: e.at?.toISOString() ?? null, rawStatus: e.rawStatus, location: e.location ?? null })),
           raw: JSON.stringify(r.raw, null, 2).slice(0, 5000),
         },
       };
@@ -105,7 +141,7 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
 };
 
 export default function Settings() {
-  const { settings, couriers, encryptionReady } = useLoaderData<typeof loader>();
+  const { settings, couriers, rates, encryptionReady } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const nav = useNavigation();
   const busy = nav.state !== "idle";
@@ -181,7 +217,7 @@ export default function Settings() {
               <s-unordered-list>
                 {result.test.events.map((e, i) => (
                   <s-list-item key={i}>
-                    {formatDate(e.at, true)} — {e.rawStatus}
+                    {e.at ? formatDate(e.at, true) : "(no date)"} — {e.rawStatus}
                     {e.location ? ` (${e.location})` : ""}
                   </s-list-item>
                 ))}
@@ -193,6 +229,30 @@ export default function Settings() {
           </s-stack>
         </s-section>
       ) : null}
+
+      <s-section heading="Default courier rates (PKR)">
+        <s-paragraph>
+          Used only when the courier API or a settlement CSV doesn&apos;t give the real figure. Leave blank if you don&apos;t want an estimate.
+        </s-paragraph>
+        <s-stack direction="block" gap="base">
+          {rates.map((r) => (
+            <Form method="post" key={r.code}>
+              <input type="hidden" name="intent" value="rates" />
+              <input type="hidden" name="courier" value={r.code} />
+              <s-grid gridTemplateColumns="120px repeat(auto-fit, minmax(140px, 1fr))" gap="base" alignItems="end">
+                <s-text type="strong">{r.name}</s-text>
+                <s-number-field name="defaultShipping" label="Shipping per parcel" value={r.defaultShipping === null ? "" : String(r.defaultShipping)} min={0} />
+                <s-number-field name="defaultReturn" label="Return (RTO) charge" value={r.defaultReturn === null ? "" : String(r.defaultReturn)} min={0} />
+                <s-number-field name="codFeePercent" label="COD fee %" value={r.codFeePercent === null ? "" : String(r.codFeePercent)} min={0} step={0.01} />
+                <s-number-field name="codFeeFlat" label="COD fee (flat)" value={r.codFeeFlat === null ? "" : String(r.codFeeFlat)} min={0} />
+                <s-button type="submit" {...(busy ? { loading: true } : {})}>
+                  Save
+                </s-button>
+              </s-grid>
+            </Form>
+          ))}
+        </s-stack>
+      </s-section>
 
       <s-section heading="Tracking">
         <Form method="post">
@@ -212,6 +272,13 @@ export default function Settings() {
               value={String(settings.trackingWindowDays)}
               min={7}
               max={730}
+            />
+            <s-number-field
+              name="paymentDueDays"
+              label="Flag delivered COD parcels as unpaid after this many days"
+              value={String(settings.paymentDueDays)}
+              min={1}
+              max={90}
             />
             <s-button type="submit" variant="primary" {...(busy ? { loading: true } : {})}>
               Save

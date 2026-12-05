@@ -9,6 +9,7 @@ import { useEffect } from "react";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { refreshOrder } from "../services/shopify/orderSync.server";
 import { refreshShipment } from "../services/tracking.server";
+import { refreshShipmentPayment } from "../services/payments.server";
 import { courierName } from "../lib/couriers";
 import { statusMeta } from "../lib/status";
 import { reasonLabel } from "../lib/reasons";
@@ -48,6 +49,14 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
         lastCheckedAt: s.lastCheckedAt?.toISOString() ?? null,
         lastError: s.lastError,
         isStuck: s.isStuck,
+        codAmount: s.codAmount,
+        codPaid: s.codPaid,
+        codPaidAmount: s.codPaidAmount,
+        codPaidAt: s.codPaidAt?.toISOString() ?? null,
+        paymentRef: s.paymentRef,
+        shippingCharge: s.shippingCharge,
+        returnCharge: s.returnCharge,
+        chargeSource: s.chargeSource,
         events: s.events.map((e) => ({
           id: e.id,
           at: e.at.toISOString(),
@@ -87,6 +96,9 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   const form = await request.formData();
   if (form.get("intent") === "track") {
     return refreshShipment(session.shop, String(form.get("shipmentId")));
+  }
+  if (form.get("intent") === "payment") {
+    return refreshShipmentPayment(session.shop, String(form.get("shipmentId")));
   }
   await refreshOrder(admin, session.shop, `gid://shopify/Order/${params.id}`);
   return { ok: true, message: "Order refreshed from Shopify" };
@@ -208,6 +220,12 @@ export default function OrderDetail() {
                       >
                         Refresh tracking
                       </s-button>
+                      <s-button
+                        variant="tertiary"
+                        onClick={() => fetcher.submit({ intent: "payment", shipmentId: s.id }, { method: "POST" })}
+                      >
+                        Refresh payment
+                      </s-button>
                       {s.trackingUrl ? (
                         <s-link href={s.trackingUrl} target="_blank">
                           Courier page
@@ -222,6 +240,14 @@ export default function OrderDetail() {
                         : ` · courier says "${s.rawStatus ?? "—"}" · checked ${formatDate(s.lastCheckedAt, true)}`}
                     </s-text>
                     {s.lastError ? <s-text tone="critical">⚠ {s.lastError}</s-text> : null}
+                    <s-text color="subdued">
+                      Courier money: COD {s.codAmount === null ? "—" : formatPKR(s.codAmount)} · shipping{" "}
+                      {s.shippingCharge === null ? "—" : formatPKR(s.shippingCharge)} · return {s.returnCharge === null ? "—" : formatPKR(s.returnCharge)} ·{" "}
+                      {s.codPaid
+                        ? `paid to you${s.codPaidAmount !== null ? ` ${formatPKR(s.codPaidAmount)}` : ""}${s.codPaidAt ? ` on ${formatDate(s.codPaidAt)}` : ""}${s.paymentRef ? ` (ref ${s.paymentRef})` : ""}`
+                        : "not paid yet"}
+                      {s.chargeSource ? ` · source: ${s.chargeSource}` : ""}
+                    </s-text>
                     {s.events.length ? (
                       <s-unordered-list>
                         {s.events.map((e) => (

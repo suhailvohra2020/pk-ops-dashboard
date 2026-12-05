@@ -11,6 +11,7 @@ import db from "../db.server";
 import { unauthenticated } from "../shopify.server";
 import { runSync } from "../services/shopify/sync.server";
 import { refreshDueTracking } from "../services/tracking.server";
+import { refreshDuePayments } from "../services/payments.server";
 
 function authorized(request: Request): boolean {
   const secret = process.env.CRON_SECRET;
@@ -37,7 +38,8 @@ async function handle(request: Request) {
       const { admin } = await unauthenticated.admin(shop);
       const sync = await runSync(admin, shop);
       const tracking = await refreshDueTracking(shop, { limit: 200, minAgeMinutes: 120 });
-      results.push({ shop, sync, tracking });
+      const payments = await refreshDuePayments(shop, { limit: 100, minAgeHours: 12 });
+      results.push({ shop, sync, tracking, payments });
     } catch (err: any) {
       results.push({ shop, status: "error", message: String(err?.message ?? err) });
     }

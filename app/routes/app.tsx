@@ -24,8 +24,9 @@ export default function App() {
         <s-link href="/app/shipments">Shipments</s-link>
         <s-link href="/app/returns">Returns</s-link>
         <s-link href="/app/refunds">Refunds</s-link>
+        <s-link href="/app/couriers">Couriers</s-link>
         <s-link href="/app/settings">Settings</s-link>
-        {/* Later stages add: Couriers, Finance */}
+        {/* Stage 5 adds: Finance */}
       </s-app-nav>
       <Outlet />
     </AppProvider>

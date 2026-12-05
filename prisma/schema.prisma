@@ -123,10 +123,18 @@ model Shipment {
   lastCheckedAt    DateTime?
   lastError        String?
   isStuck          Boolean   @default(false)
-  codAmount        Float?
-  shippingCharge   Float?
-  returnCharge     Float?
-  codFee           Float?
+  // ----- Money (from courier API or settlement CSV; empty = use defaults from Settings) -----
+  codAmount        Float? // amount the courier collects from the customer
+  shippingCharge   Float? // delivery charge incl. tax
+  returnCharge     Float? // RTO / reversal charge incl. tax
+  codFee           Float? // COD handling fee
+  codPaid          Boolean   @default(false) // courier has paid you for this parcel
+  codPaidAmount    Float? // amount the courier transferred to you (usually after deducting charges)
+  codPaidAt        DateTime?
+  paymentRef       String? // CPR / invoice number
+  chargeSource     String? // API | CSV
+  courierPaymentStatus String? // what the courier's payment system says (e.g. TCS "OK", "RO")
+  lastPaymentCheckAt DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   order            Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -216,6 +224,11 @@ model CourierAccount {
   code                 String // tcs | postex | ...
   enabled              Boolean  @default(false)
   credentialsEncrypted String?
+  // Defaults used when the courier API / CSV doesn't give a value
+  defaultShipping      Float? // per shipment
+  defaultReturn        Float? // per RTO
+  codFeePercent        Float? // % of COD amount
+  codFeeFlat           Float? // fixed per COD parcel
   updatedAt            DateTime @updatedAt
 
   @@id([shop, code])
@@ -226,7 +239,25 @@ model AppSettings {
   shop               String   @id
   stuckDays          Int      @default(4) // no courier update for this many days = "stuck"
   trackingWindowDays Int      @default(60) // only auto-track shipments booked in the last N days
+  paymentDueDays     Int      @default(7) // flag delivered COD parcels not paid after N days
   updatedAt          DateTime @updatedAt
+}
+
+// ---------- Courier settlement CSV imports ----------
+model SettlementImport {
+  id          String   @id @default(cuid())
+  shop        String
+  courierCode String
+  fileName    String
+  status      String // PREVIEW | APPLIED
+  csv         String? // raw CSV, kept only until applied
+  mapping     String? // JSON { column -> field }
+  rows        Int      @default(0)
+  matched     Int      @default(0)
+  unmatched   String? // JSON list of tracking numbers not found
+  createdAt   DateTime @default(now())
+
+  @@index([shop, createdAt])
 }
 
 // ---------- Sync bookkeeping (one row per shop) ----------

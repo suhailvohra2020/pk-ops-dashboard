@@ -31,14 +31,32 @@ async function applyResult(shipmentId: string, result: TrackingResult) {
 
     // Add only events we don't have yet.
     const seen = new Set(s.events.map((e) => `${e.at.toISOString()}|${e.rawStatus}`));
-    for (const e of result.events) {
-      const key = `${e.at.toISOString()}|${e.rawStatus}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+    // Undated events (e.g. PostEx): compare how many times each status text appears.
+    const storedCount = new Map<string, number>();
+    for (const e of s.events) storedCount.set(e.rawStatus, (storedCount.get(e.rawStatus) ?? 0) + 1);
+    const resultCount = new Map<string, number>();
+
+    const now = Date.now();
+    let newestAt: Date | null = null;
+    let addedUndated = 0;
+    // Oldest first, so undated events get increasing "first seen" times.
+    for (const e of [...result.events].reverse()) {
+      let at = e.at;
+      if (at) {
+        const key = `${at.toISOString()}|${e.rawStatus}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+      } else {
+        const n = (resultCount.get(e.rawStatus) ?? 0) + 1;
+        resultCount.set(e.rawStatus, n);
+        if (n <= (storedCount.get(e.rawStatus) ?? 0)) continue; // already stored
+        at = new Date(now + addedUndated++); // first time we see it
+      }
+      if (!newestAt || at > newestAt) newestAt = at;
       await tx.shipmentEvent.create({
         data: {
           shipmentId: s.id,
-          at: e.at,
+          at,
           status: e.status,
           rawStatus: e.rawStatus,
           location: e.location ?? null,
@@ -47,15 +65,18 @@ async function applyResult(shipmentId: string, result: TrackingResult) {
       });
     }
 
-    const newest = result.events[0]?.at ?? null;
+    const statusChanged = result.status !== s.status || result.rawStatus !== s.rawStatus;
+    let lastEventAt = s.lastEventAt;
+    if (newestAt && (!lastEventAt || newestAt > lastEventAt)) lastEventAt = newestAt;
+    if (!lastEventAt && statusChanged) lastEventAt = new Date();
     await tx.shipment.update({
       where: { id: s.id },
       data: {
         status: result.status,
         rawStatus: result.rawStatus,
         statusSource: "COURIER",
-        deliveredAt: result.deliveredAt ?? s.deliveredAt,
-        lastEventAt: newest && (!s.lastEventAt || newest > s.lastEventAt) ? newest : s.lastEventAt,
+        deliveredAt: result.deliveredAt ?? s.deliveredAt ?? (result.status === "DELIVERED" ? (lastEventAt ?? new Date()) : null),
+        lastEventAt,
         lastCheckedAt: new Date(),
         lastError: null,
       },

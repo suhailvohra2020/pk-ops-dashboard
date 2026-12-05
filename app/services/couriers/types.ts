@@ -16,7 +16,8 @@ export type CredentialField = {
 export type Credentials = Record<string, string>;
 
 export type TrackingEvent = {
-  at: Date;
+  /** null = the courier doesn't say when (e.g. PostEx history); we record when we first saw it */
+  at: Date | null;
   status: DeliveryStatus;
   rawStatus: string;
   location?: string | null;
@@ -34,6 +35,20 @@ export type TrackingResult = {
   raw?: unknown;
 };
 
+/** What the courier says about money for one parcel. null = courier didn't say. */
+export type PaymentInfo = {
+  codAmount: number | null; // amount collected / to collect from the customer
+  paid: boolean; // courier has paid you for this parcel
+  paidAmount: number | null; // amount transferred to you
+  paidAt: Date | null;
+  paymentRef: string | null; // CPR / invoice number
+  shippingCharge: number | null;
+  returnCharge: number | null;
+  codFee: number | null;
+  courierStatus: string | null; // parcel status according to the courier's payment system
+  raw?: unknown;
+};
+
 export interface CourierAdapter {
   code: string;
   name: string;
@@ -41,7 +56,8 @@ export interface CourierAdapter {
   /** stay under the courier's rate limit */
   maxRequestsPerSecond: number;
   getTracking(trackingNumber: string, creds: Credentials): Promise<TrackingResult>;
-  // Stage 4 adds: getCODInfo, getCharges
+  /** COD amount, charges and payment status for one parcel (optional: not every courier offers it). */
+  getPayment?(trackingNumber: string, creds: Credentials): Promise<PaymentInfo | null>;
 }
 
 /** Error with a message that is safe to show in the UI (never contains secrets). */

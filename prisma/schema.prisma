@@ -1,0 +1,196 @@
+// Stage 1 schema: replaces the template's prisma/schema.prisma completely.
+// Money is stored as Float in PKR, rounded to 2 decimals when saved.
+// Dev uses SQLite. In Stage 6 we switch `provider` to "postgresql" and `url` to env("DATABASE_URL").
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:dev.sqlite"
+}
+
+// ---------- From the Shopify template (do not change) ----------
+model Session {
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+// ---------- Orders ----------
+model Order {
+  id                String    @id // Shopify GID, e.g. gid://shopify/Order/123
+  shop              String
+  legacyId          String // numeric id, used in URLs
+  name              String // "#1001"
+  orderNumber       Int
+  createdAt         DateTime // Shopify created_at
+  shopifyUpdatedAt  DateTime
+  processedAt       DateTime?
+  cancelledAt       DateTime?
+  cancelReason      String?
+  closedAt          DateTime?
+  financialStatus   String? // PAID, PENDING, REFUNDED, PARTIALLY_REFUNDED...
+  fulfillmentStatus String? // UNFULFILLED, FULFILLED, PARTIALLY_FULFILLED...
+  paymentType       String // COD | PREPAID
+  gateways          String // comma-separated payment gateway names
+  customerName      String?
+  phone             String?
+  phoneDigits       String? // last 10 digits, for search
+  city              String?
+  province          String?
+  address           String? // JSON of shipping address
+  currency          String    @default("PKR")
+  subtotal          Float     @default(0)
+  discounts         Float     @default(0)
+  shippingCharged   Float     @default(0) // shipping the CUSTOMER paid
+  tax               Float     @default(0)
+  total             Float     @default(0)
+  currentTotal      Float     @default(0) // after edits/refunds
+  refunded          Float     @default(0)
+  note              String?
+  tags              String?
+  // Denormalized from the most recent shipment, for fast filtering
+  courierCode       String?
+  trackingNumber    String?
+  deliveryStatus    String    @default("UNFULFILLED")
+  syncedAt          DateTime  @updatedAt
+
+  lineItems LineItem[]
+  shipments Shipment[]
+  refunds   Refund[]
+
+  @@unique([shop, legacyId])
+  @@index([shop, createdAt])
+  @@index([deliveryStatus])
+  @@index([courierCode])
+  @@index([city])
+  @@index([phoneDigits])
+  @@index([orderNumber])
+}
+
+model LineItem {
+  id              String  @id // Shopify GID
+  orderId         String
+  variantId       String?
+  productId       String?
+  title           String
+  variantTitle    String?
+  sku             String?
+  quantity        Int
+  currentQuantity Int
+  unitPrice       Float
+  totalDiscount   Float   @default(0)
+  order           Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([variantId])
+}
+
+// ---------- Shipments (one per tracking number) ----------
+model Shipment {
+  id               String    @id @default(cuid())
+  orderId          String
+  courierCode      String // tcs | postex | leopards | mnp | trax | unknown
+  trackingNumber   String
+  trackingCompany  String? // as typed in Shopify
+  trackingUrl      String?
+  fulfillmentId    String?
+  status           String    @default("BOOKED") // normalized, see app/lib/status.ts
+  rawStatus        String? // courier's own wording
+  statusSource     String    @default("SHOPIFY") // SHOPIFY | COURIER
+  bookedAt         DateTime?
+  deliveredAt      DateTime?
+  lastEventAt      DateTime?
+  lastCheckedAt    DateTime?
+  lastError        String?
+  isStuck          Boolean   @default(false)
+  codAmount        Float?
+  shippingCharge   Float?
+  returnCharge     Float?
+  codFee           Float?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  order            Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  events           ShipmentEvent[]
+
+  @@unique([orderId, trackingNumber])
+  @@index([trackingNumber])
+  @@index([courierCode, status])
+}
+
+model ShipmentEvent {
+  id         String   @id @default(cuid())
+  shipmentId String
+  at         DateTime
+  status     String
+  rawStatus  String
+  location   String?
+  reason     String?
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@unique([shipmentId, at, rawStatus])
+}
+
+// ---------- Refunds (basic now, expanded in Stage 3) ----------
+model Refund {
+  id             String   @id // Shopify GID
+  orderId        String
+  createdAt      DateTime
+  amount         Float
+  note           String?
+  reasonCategory String? // filled in Stage 3 (manual or derived)
+  reasonText     String?
+  reasonSource   String? // SHOPIFY | MANUAL
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+// ---------- Courier accounts (credentials are AES-256-GCM encrypted) ----------
+model CourierAccount {
+  shop                 String
+  code                 String // tcs | postex | ...
+  enabled              Boolean  @default(false)
+  credentialsEncrypted String?
+  updatedAt            DateTime @updatedAt
+
+  @@id([shop, code])
+}
+
+// ---------- App settings (one row per shop) ----------
+model AppSettings {
+  shop               String   @id
+  stuckDays          Int      @default(4) // no courier update for this many days = "stuck"
+  trackingWindowDays Int      @default(60) // only auto-track shipments booked in the last N days
+  updatedAt          DateTime @updatedAt
+}
+
+// ---------- Sync bookkeeping (one row per shop) ----------
+model SyncState {
+  shop                String    @id
+  initialImportDoneAt DateTime?
+  bulkOperationId     String?
+  bulkStartedAt       DateTime?
+  lastOrderSyncAt     DateTime?
+  lastRunAt           DateTime?
+  lastResult          String?
+  lastError           String?
+  lockedUntil         DateTime?
+}

@@ -11,6 +11,7 @@ import db from "../../db.server";
 import { gql, type AdminClient } from "./graphql.server";
 import { BULK_ORDERS_QUERY, BULK_RUN_MUTATION, BULK_STATUS_QUERY } from "./queries";
 import { syncOrdersUpdatedSince, upsertOrder } from "./orderSync.server";
+import { syncPendingOrderDetails } from "./orderDetails.server";
 
 const LOCK_MINUTES = 30;
 
@@ -83,7 +84,9 @@ export async function runSync(admin: AdminClient, shop: string): Promise<SyncRes
             where: { shop },
             data: { initialImportDoneAt: new Date(), lastOrderSyncAt: startedAt, bulkOperationId: null },
           });
-          await releaseLock(shop, `Full import finished: ${count} orders`, null);
+          // Refund line items + returns for orders that have them (the rest is picked up by later syncs).
+          const details = await syncPendingOrderDetails(admin, shop, 500);
+          await releaseLock(shop, `Full import finished: ${count} orders, ${details} with refund/return details`, null);
         })
         .catch(async (err) => {
           console.error("[sync] bulk import failed", err);
@@ -97,7 +100,8 @@ export async function runSync(admin: AdminClient, shop: string): Promise<SyncRes
     const since = state.lastOrderSyncAt ?? state.initialImportDoneAt;
     const count = await syncOrdersUpdatedSince(admin, shop, since);
     await db.syncState.update({ where: { shop }, data: { lastOrderSyncAt: runStartedAt } });
-    await releaseLock(shop, `Updated ${count} orders`, null);
+    const details = await syncPendingOrderDetails(admin, shop, 100);
+    await releaseLock(shop, `Updated ${count} orders${details ? `, ${details} refund/return details` : ""}`, null);
     return { status: "delta_done", count };
   } catch (err: any) {
     const message = String(err?.message ?? err);

@@ -32,9 +32,15 @@ api_version = "2027-01"
     "fulfillments/create",
     "fulfillments/update",
     "refunds/create",
+    "returns/request",
+    "returns/approve",
+    "returns/decline",
+    "returns/update",
+    "returns/process",
+    "returns/close",
+    "returns/reopen",
+    "returns/cancel",
   ]
-
-  # returns/* topics are added in Stage 3.
 
 [auth]
 redirect_urls = [ "https://example.com/api/auth" ]

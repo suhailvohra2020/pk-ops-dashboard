@@ -13,6 +13,7 @@ export const ORDER_FIELDS = `
   closedAt
   displayFinancialStatus
   displayFulfillmentStatus
+  returnStatus
   paymentGatewayNames
   note
   tags
@@ -74,6 +75,54 @@ export const ORDER_BY_ID_QUERY = `#graphql
     order(id: $id) {
       ${ORDER_FIELDS}
       lineItems(first: 100) { nodes { ${LINE_ITEM_FIELDS} } }
+    }
+  }
+`;
+
+// Refund line items + returns for ONE order. Kept separate from the order queries because these
+// nested lists are "expensive" in Shopify's rate-limit points; we only fetch them for orders that
+// actually have a refund or a return.
+export const ORDER_DETAILS_QUERY = `#graphql
+  query OrderDetails($id: ID!) {
+    order(id: $id) {
+      id
+      refunds(first: 10) {
+        id
+        createdAt
+        note
+        totalRefundedSet { shopMoney { amount } }
+        return { id }
+        refundLineItems(first: 20) {
+          nodes {
+            quantity
+            restockType
+            restocked
+            subtotalSet { shopMoney { amount } }
+            lineItem { id title variantTitle sku }
+          }
+        }
+      }
+      returns(first: 5) {
+        nodes {
+          id
+          name
+          status
+          createdAt
+          closedAt
+          returnLineItems(first: 20) {
+            nodes {
+              ... on ReturnLineItem {
+                id
+                quantity
+                returnReasonNote
+                customerNote
+                returnReasonDefinition { name handle }
+                fulfillmentLineItem { lineItem { title variantTitle sku } }
+              }
+            }
+          }
+        }
+      }
     }
   }
 `;

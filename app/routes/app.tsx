@@ -22,8 +22,10 @@ export default function App() {
         <s-link href="/app">Home</s-link>
         <s-link href="/app/orders">Orders</s-link>
         <s-link href="/app/shipments">Shipments</s-link>
+        <s-link href="/app/returns">Returns</s-link>
+        <s-link href="/app/refunds">Refunds</s-link>
         <s-link href="/app/settings">Settings</s-link>
-        {/* Later stages add: Returns, Refunds, Couriers, Finance */}
+        {/* Later stages add: Couriers, Finance */}
       </s-app-nav>
       <Outlet />
     </AppProvider>

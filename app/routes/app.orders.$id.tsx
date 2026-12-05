@@ -11,6 +11,7 @@ import { refreshOrder } from "../services/shopify/orderSync.server";
 import { refreshShipment } from "../services/tracking.server";
 import { courierName } from "../lib/couriers";
 import { statusMeta } from "../lib/status";
+import { reasonLabel } from "../lib/reasons";
 import { formatDate, formatPKR } from "../lib/format";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
@@ -20,7 +21,8 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     include: {
       lineItems: true,
       shipments: { include: { events: { orderBy: { at: "desc" } } }, orderBy: { bookedAt: "desc" } },
-      refunds: { orderBy: { createdAt: "desc" } },
+      refunds: { orderBy: { createdAt: "desc" }, include: { lineItems: true } },
+      returns: { orderBy: { startedAt: "desc" } },
     },
   });
   if (!order) throw new Response("Order not found", { status: 404 });
@@ -61,6 +63,19 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
         amount: r.amount,
         note: r.note,
         reasonCategory: r.reasonCategory,
+        reasonText: r.reasonText,
+        restocked: r.restocked,
+        items: r.lineItems.map((li) => `${li.quantity}× ${li.title}${li.restocked ? " (restocked)" : ""}`),
+      })),
+      returns: order.returns.map((r) => ({
+        id: r.id,
+        source: r.source,
+        name: r.name,
+        status: r.status,
+        reason: r.reason,
+        reasonNote: r.reasonNote,
+        startedAt: r.startedAt.toISOString(),
+        receivedBack: r.receivedBack,
       })),
     },
   };
@@ -233,8 +248,29 @@ export default function OrderDetail() {
           <s-unordered-list>
             {order.refunds.map((r) => (
               <s-list-item key={r.id}>
-                {formatDate(r.createdAt, true)} — {formatPKR(r.amount)}
-                {r.note ? ` — "${r.note}"` : " — no reason recorded"}
+                {formatDate(r.createdAt, true)} — <s-text type="strong">{formatPKR(r.amount)}</s-text>
+                {r.items.length ? ` — ${r.items.join(", ")}` : ""} — <s-badge>{reasonLabel(r.reasonCategory)}</s-badge>{" "}
+                {r.reasonText ?? r.note ?? "no reason recorded"}
+              </s-list-item>
+            ))}
+          </s-unordered-list>
+        )}
+        <s-paragraph>
+          <s-link href={`/app/refunds?q=${encodeURIComponent(order.name)}&from=2000-01-01`}>Edit refund reasons</s-link>
+        </s-paragraph>
+      </s-section>
+
+      <s-section heading="Returns">
+        {order.returns.length === 0 ? (
+          <s-paragraph>No returns.</s-paragraph>
+        ) : (
+          <s-unordered-list>
+            {order.returns.map((r) => (
+              <s-list-item key={r.id}>
+                {formatDate(r.startedAt)} — {r.source === "SHOPIFY" ? `Customer return ${r.name ?? ""}` : "Courier RTO"} ({r.status.replace(/_/g, " ").toLowerCase()})
+                {r.reason ? ` — ${r.reason}` : ""}
+                {r.reasonNote && r.source === "SHOPIFY" ? ` — "${r.reasonNote}"` : ""}
+                {r.source === "COURIER_RTO" ? (r.receivedBack ? " — received back ✓" : " — not yet confirmed received") : ""}
               </s-list-item>
             ))}
           </s-unordered-list>

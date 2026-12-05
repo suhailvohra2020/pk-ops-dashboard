@@ -9,6 +9,7 @@ import { money, normalizeCity, phoneDigits } from "../../lib/format";
 import { fromShopifyFulfillmentStatus } from "../../lib/status";
 import { gql, type AdminClient } from "./graphql.server";
 import { ORDERS_PAGE_QUERY, ORDER_BY_ID_QUERY } from "./queries";
+import { orderNeedsDetails, syncOrderDetails } from "./orderDetails.server";
 
 const COD_PATTERN = /cash\s*on\s*delivery|\bcod\b/i;
 
@@ -39,6 +40,7 @@ export async function upsertOrder(shop: string, o: any, lineItems: any[]): Promi
     closedAt: o.closedAt ? new Date(o.closedAt) : null,
     financialStatus: o.displayFinancialStatus ?? null,
     fulfillmentStatus: o.displayFulfillmentStatus ?? null,
+    returnStatus: o.returnStatus ?? null,
     paymentType: paymentTypeFrom(o.paymentGatewayNames),
     gateways: (o.paymentGatewayNames ?? []).join(", "),
     customerName: o.customer?.displayName || addr?.name || null,
@@ -179,6 +181,7 @@ export async function refreshOrder(admin: AdminClient, shop: string, orderGid: s
     return;
   }
   await upsertOrder(shop, data.order, data.order.lineItems?.nodes ?? []);
+  if (await orderNeedsDetails(orderGid)) await syncOrderDetails(admin, orderGid);
 }
 
 /** Fetch every order updated after `since` and save it. Returns how many were saved. */

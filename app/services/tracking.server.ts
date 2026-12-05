@@ -7,6 +7,7 @@ import { getAdapter, ADAPTERS } from "./couriers/registry.server";
 import { getCourierAccount, getSettings } from "./couriers/accounts.server";
 import { CourierError, type TrackingResult } from "./couriers/types";
 import { refreshOrderDeliveryFields } from "./shopify/orderSync.server";
+import { syncRtoReturns } from "./returns.server";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const FINAL = [...FINAL_STATUSES];
@@ -76,6 +77,7 @@ export async function refreshShipment(shop: string, shipmentId: string): Promise
     const result = await adapter.getTracking(s.trackingNumber, creds);
     await applyResult(s.id, result);
     await markStuckShipments(shop);
+    await syncRtoReturns(shop);
     return { ok: true, message: result.found ? `Status: ${result.rawStatus ?? result.status}` : "Not found at courier yet" };
   } catch (err) {
     const message = err instanceof CourierError ? err.message : "Unexpected error while tracking (see server log)";
@@ -149,6 +151,7 @@ export async function refreshDueTracking(
   }
 
   await markStuckShipments(shop);
+  await syncRtoReturns(shop);
   return { checked, updated, failed, skippedCouriers };
 }
 

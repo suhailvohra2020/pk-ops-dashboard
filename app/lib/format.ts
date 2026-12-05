@@ -33,6 +33,19 @@ export function pkDayEnd(day: string): Date {
   return new Date(`${day}T23:59:59.999+05:00`);
 }
 
+/** Today's date in Pakistan as "YYYY-MM-DD", optionally shifted by N days. */
+export function pkDay(offsetDays = 0): string {
+  return new Date(Date.now() + 5 * 3_600_000 + offsetDays * 86_400_000).toISOString().slice(0, 10);
+}
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** Read ?from=&to= (Pakistan days) with a default range of the last `defaultDays` days. */
+export function dateRangeFromParams(sp: URLSearchParams, defaultDays = 30) {
+  const from = DAY_RE.test(sp.get("from") ?? "") ? (sp.get("from") as string) : pkDay(-(defaultDays - 1));
+  const to = DAY_RE.test(sp.get("to") ?? "") ? (sp.get("to") as string) : pkDay(0);
+  return { from, to, gte: pkDayStart(from), lte: pkDayEnd(to) };
+}
+
 export function money(amount: string | number | null | undefined): number {
   const n = Number(amount ?? 0);
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;

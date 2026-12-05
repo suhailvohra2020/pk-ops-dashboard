@@ -69,11 +69,14 @@ model Order {
   courierCode       String?
   trackingNumber    String?
   deliveryStatus    String    @default("UNFULFILLED")
+  returnStatus      String? // Shopify: NO_RETURN, RETURN_REQUESTED, IN_PROGRESS, RETURNED...
+  detailsSyncedAt   DateTime? // when refund line items + returns were last fetched
   syncedAt          DateTime  @updatedAt
 
   lineItems LineItem[]
   shipments Shipment[]
   refunds   Refund[]
+  returns   Return[]
 
   @@unique([shop, legacyId])
   @@index([shop, createdAt])
@@ -128,6 +131,7 @@ model Shipment {
   updatedAt        DateTime  @updatedAt
   order            Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   events           ShipmentEvent[]
+  returnRecord     Return?
 
   @@unique([orderId, trackingNumber])
   @@index([trackingNumber])
@@ -154,13 +158,56 @@ model Refund {
   createdAt      DateTime
   amount         Float
   note           String?
-  reasonCategory String? // filled in Stage 3 (manual or derived)
+  shopifyReturnId String? // set when the refund belongs to a Shopify return
+  restocked      Boolean  @default(false)
+  reasonCategory String? // damaged | wrong_size | wrong_item | not_as_described | changed_mind | courier_issue | other
   reasonText     String?
-  reasonSource   String? // SHOPIFY | MANUAL
+  reasonSource   String? // AUTO (guessed from Shopify data) | MANUAL (you edited it; never overwritten)
   order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  lineItems      RefundLineItem[]
 
   @@index([orderId])
   @@index([createdAt])
+  @@index([reasonCategory])
+}
+
+model RefundLineItem {
+  id          String  @id @default(cuid())
+  refundId    String
+  lineItemId  String?
+  title       String
+  sku         String?
+  quantity    Int
+  amount      Float
+  restockType String? // NO_RESTOCK | CANCEL | RETURN | LEGACY_RESTOCK
+  restocked   Boolean @default(false)
+  refund      Refund  @relation(fields: [refundId], references: [id], onDelete: Cascade)
+
+  @@index([refundId])
+}
+
+// ---------- Returns: customer returns from Shopify + courier RTO (returned to shipper) ----------
+model Return {
+  id              String    @id @default(cuid())
+  orderId         String
+  source          String // SHOPIFY | COURIER_RTO
+  shopifyReturnId String?   @unique
+  shipmentId      String?   @unique
+  name            String? // Shopify return name, e.g. "#1001-R1"
+  status          String // Shopify: REQUESTED/OPEN/CLOSED/DECLINED/CANCELED; RTO: RETURN_IN_TRANSIT/RETURNED_TO_SHIPPER
+  reason          String?
+  reasonNote      String?
+  items           String? // JSON: [{ title, quantity, reason, note }]
+  startedAt       DateTime
+  closedAt        DateTime?
+  receivedBack    Boolean   @default(false) // RTO only: you confirmed the parcel is back with you
+  restockedManual Boolean   @default(false) // RTO only: you put the items back in stock
+  updatedAt       DateTime  @updatedAt
+  order           Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  shipment        Shipment? @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([source, startedAt])
 }
 
 // ---------- Courier accounts (credentials are AES-256-GCM encrypted) ----------

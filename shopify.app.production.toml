@@ -1,10 +1,10 @@
 # PRODUCTION app ("Tracking Number 3" in the Tracking Portal organization).
-# Used only for the live server on Render. Deploy changes with:  npm.cmd run deploy -- --config production
+# Used only for the live app running on this PC (scripts/start-production.ps1). Deploy changes with:  npm.cmd run deploy -- --config production
 # Local development uses shopify.app.toml (a separate app), so `npm run dev` never touches these URLs.
 
 client_id = "014c21a5e69e2e75e308399ff1eb3c83"
-# Replace with your real Render URL after the first deploy, then run the deploy command above.
-application_url = "https://pk-ops-dashboard.onrender.com"
+# Public address of this PC via Tailscale Funnel (must match SHOPIFY_APP_URL in .env.production).
+application_url = "https://desktop-c4s3q8s.tailbe04e7.ts.net"
 embedded = true
 name = "Tracking Number 3"
 
@@ -15,7 +15,7 @@ name = "Tracking Number 3"
 scopes = "read_orders,read_customers,read_products,read_inventory,read_fulfillments,read_returns,read_merchant_managed_fulfillment_orders"
 
 [auth]
-redirect_urls = [ "https://pk-ops-dashboard.onrender.com/auth/callback" ]
+redirect_urls = [ "https://desktop-c4s3q8s.tailbe04e7.ts.net/auth/callback" ]
 
 [webhooks]
 api_version = "2027-01"

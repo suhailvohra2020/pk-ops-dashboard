@@ -26,8 +26,8 @@ Fill in these two lines, then save. Don't change anything else.
 - Public address: **https://desktop-c4s3q8s.tailbe04e7.ts.net**. It forwards to `http://127.0.0.1:3000` on this PC.
 - Already set in `.env.production` (`SHOPIFY_APP_URL`) and in `shopify.app.production.toml`, and deployed to Shopify (version `tracking-number-3-3`).
 - Tailscale runs as a Windows service, and Funnel was started with `--bg`, so **both come back automatically after a restart**. Keep the Tailscale app logged in.
-- Check it: `& "C:\Program Files\Tailscale	ailscale.exe" funnel status`
-- Switch it off: `& "C:\Program Files\Tailscale	ailscale.exe" funnel --https=443 off`
+- Check it: `& "C:\Program Files\Tailscale\tailscale.exe" funnel status`
+- Switch it off: `& "C:\Program Files\Tailscale\tailscale.exe" funnel --https=443 off`
 
 ## Step 3 — Start the app and make it auto-start
 Test it once in a terminal (you'll see "Starting PK Ops Dashboard…"; stop it with Ctrl+C):

@@ -3,12 +3,12 @@
 import { useEffect } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { Form, useFetcher, useLoaderData, useLocation } from "react-router";
-import type { Prisma } from "@prisma/client";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import { ExportCsvButton } from "../components/ExportCsvButton";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
-import { containsText } from "../services/search.server";
+import { shipmentsFilter } from "../services/tables.server";
 import { getSettings } from "../services/couriers/accounts.server";
 import { refreshDueTracking } from "../services/tracking.server";
 import { COURIERS, courierName } from "../lib/couriers";
@@ -21,21 +21,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
   const sp = new URL(request.url).searchParams;
-  const filters = {
-    view: sp.get("view") ?? "stuck", // stuck | active | all
-    courier: sp.get("courier") ?? "",
-    status: sp.get("status") ?? "",
-    q: (sp.get("q") ?? "").trim(),
-  };
+  const { filters, where } = shipmentsFilter(shop, sp);
   const page = Math.max(1, parseInt(sp.get("page") ?? "1", 10) || 1);
-
-  const and: Prisma.ShipmentWhereInput[] = [{ order: { shop } }];
-  if (filters.view === "stuck") and.push({ isStuck: true });
-  if (filters.view === "active") and.push({ status: { notIn: ["DELIVERED", "RETURNED_TO_SHIPPER", "CANCELLED"] } });
-  if (filters.courier) and.push({ courierCode: filters.courier });
-  if (filters.status) and.push({ status: filters.status });
-  if (filters.q) and.push({ OR: [{ trackingNumber: containsText(filters.q) }, { order: { name: containsText(filters.q) } }] });
-  const where: Prisma.ShipmentWhereInput = { AND: and };
 
   const [rows, total, stuckCount, settings] = await Promise.all([
     db.shipment.findMany({
@@ -109,6 +96,7 @@ export default function Shipments() {
 
   return (
     <s-page heading="Shipments" inlineSize="large">
+      <ExportCsvButton table="shipments" />
       <s-button
         slot="primary-action"
         variant="primary"
@@ -194,7 +182,7 @@ export default function Shipments() {
                   <s-table-cell>{s.daysSinceUpdate ?? "—"}</s-table-cell>
                   <s-table-cell>{formatDate(s.bookedAt)}</s-table-cell>
                   <s-table-cell>{s.city ?? "—"}</s-table-cell>
-                  <s-table-cell>{s.cod === null ? "Prepaid" : formatPKR(s.cod)}</s-table-cell>
+                  <s-table-cell>{s.cod === null ? "Not COD" : formatPKR(s.cod)}</s-table-cell>
                   <s-table-cell>{formatDate(s.lastCheckedAt, true)}</s-table-cell>
                 </s-table-row>
               );

@@ -150,7 +150,7 @@ export default function Settings() {
     <s-page heading="Settings">
       {!encryptionReady ? (
         <s-banner tone="critical" heading="ENCRYPTION_KEY is missing">
-          Courier credentials can't be saved until ENCRYPTION_KEY is set (see the Stage 2 guide).
+          Courier credentials can&apos;t be saved until ENCRYPTION_KEY is set (see the Stage 2 guide).
         </s-banner>
       ) : null}
       {result ? (
@@ -166,8 +166,21 @@ export default function Settings() {
             <input type="hidden" name="courier" value={c.code} />
             <s-stack direction="block" gap="base">
               <s-checkbox name="enabled" label={`Enable ${c.name} live tracking`} {...(c.enabled ? { checked: true } : {})} />
+              {c.enabledByEnv ? (
+                <s-banner tone="info" heading={`${c.name} is switched on by your .env / server settings`}>
+                  All required {c.name} values are set as environment variables, so live tracking is on even if the box above is unticked.
+                </s-banner>
+              ) : null}
               {c.fields.map((f) =>
-                f.type === "select" ? (
+                f.fromEnv ? (
+                  <s-text-field
+                    key={f.key}
+                    label={f.label}
+                    value="Set in .env / server environment"
+                    disabled
+                    details={`From ${f.envName}. Environment values take priority over this page.`}
+                  />
+                ) : f.type === "select" ? (
                   <s-select key={f.key} name={f.key} label={f.label} value={f.value || f.options?.[0]?.value || ""}>
                     {(f.options ?? []).map((o) => (
                       <s-option key={o.value} value={o.value}>
@@ -181,10 +194,16 @@ export default function Settings() {
                     name={f.key}
                     label={f.label}
                     placeholder={f.saved ? "•••••• saved (leave blank to keep)" : ""}
-                    details={f.helpText}
+                    details={`${f.helpText ? `${f.helpText}. ` : ""}Or set ${f.envName} in .env`}
                   />
                 ) : (
-                  <s-text-field key={f.key} name={f.key} label={f.label} value={f.value} details={f.helpText} />
+                  <s-text-field
+                    key={f.key}
+                    name={f.key}
+                    label={f.label}
+                    value={f.value}
+                    details={`${f.helpText ? `${f.helpText}. ` : ""}Or set ${f.envName} in .env`}
+                  />
                 ),
               )}
               <s-button type="submit" variant="primary" {...(busy ? { loading: true } : {})}>

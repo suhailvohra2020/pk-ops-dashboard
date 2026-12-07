@@ -2,58 +2,27 @@
 
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { Form, useLoaderData, useLocation } from "react-router";
-import type { Prisma } from "@prisma/client";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import { ExportCsvButton } from "../components/ExportCsvButton";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
-import { containsText } from "../services/search.server";
+import { ordersFilter } from "../services/tables.server";
 import { SyncCard } from "../components/SyncCard";
 import { getSyncInfo } from "../services/syncInfo.server";
 import { COURIERS, courierName } from "../lib/couriers";
 import { DELIVERY_STATUSES, statusMeta } from "../lib/status";
-import { formatDate, formatPKR, pkDayEnd, pkDayStart } from "../lib/format";
+import { PAYMENT_TYPES, paymentMeta } from "../lib/payments";
+import { formatDate, formatPKR } from "../lib/format";
 
 const PAGE_SIZE = 50;
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
   const sp = new URL(request.url).searchParams;
 
-  const filters = {
-    q: (sp.get("q") ?? "").trim(),
-    from: sp.get("from") ?? "",
-    to: sp.get("to") ?? "",
-    courier: sp.get("courier") ?? "",
-    status: sp.get("status") ?? "",
-    payment: sp.get("payment") ?? "",
-    city: sp.get("city") ?? "",
-  };
+  const { filters, where } = ordersFilter(shop, sp);
   const page = Math.max(1, parseInt(sp.get("page") ?? "1", 10) || 1);
-
-  const and: Prisma.OrderWhereInput[] = [{ shop }];
-  if (DAY_RE.test(filters.from)) and.push({ createdAt: { gte: pkDayStart(filters.from) } });
-  if (DAY_RE.test(filters.to)) and.push({ createdAt: { lte: pkDayEnd(filters.to) } });
-  if (filters.courier === "none") and.push({ courierCode: null });
-  else if (filters.courier) and.push({ courierCode: filters.courier });
-  if (filters.status) and.push({ deliveryStatus: filters.status });
-  if (filters.payment === "COD" || filters.payment === "PREPAID") and.push({ paymentType: filters.payment });
-  if (filters.city) and.push({ city: filters.city });
-  if (filters.q) {
-    const q = filters.q;
-    const digits = q.replace(/\D/g, "");
-    const or: Prisma.OrderWhereInput[] = [
-      { name: containsText(q) },
-      { trackingNumber: containsText(q) },
-      { shipments: { some: { trackingNumber: containsText(q) } } },
-      { customerName: containsText(q) },
-    ];
-    if (digits.length >= 1 && digits.length <= 9) or.push({ orderNumber: Number(digits) });
-    if (digits.length >= 7) or.push({ phoneDigits: { contains: digits.slice(-10) } });
-    and.push({ OR: or });
-  }
-  const where: Prisma.OrderWhereInput = { AND: and };
 
   const [rows, total, cityRows, sync] = await Promise.all([
     db.order.findMany({
@@ -117,6 +86,7 @@ export default function Orders() {
 
   return (
     <s-page heading="Orders" inlineSize="large">
+      <ExportCsvButton table="orders" />
       <SyncCard sync={sync} />
 
       <s-section heading="Filters">
@@ -151,9 +121,12 @@ export default function Orders() {
                 ))}
               </s-select>
               <s-select name="payment" label="Payment" value={filters.payment}>
-                <s-option value="">COD + prepaid</s-option>
-                <s-option value="COD">COD</s-option>
-                <s-option value="PREPAID">Prepaid</s-option>
+                <s-option value="">All payment methods</s-option>
+                {PAYMENT_TYPES.map((p) => (
+                  <s-option key={p.value} value={p.value}>
+                    {p.label}
+                  </s-option>
+                ))}
               </s-select>
               <s-select name="city" label="City" value={filters.city}>
                 <s-option value="">All cities</s-option>
@@ -204,7 +177,7 @@ export default function Orders() {
                   <s-table-cell>{o.city ?? "—"}</s-table-cell>
                   <s-table-cell>{o.phone ?? "—"}</s-table-cell>
                   <s-table-cell>
-                    <s-badge tone={o.paymentType === "COD" ? "warning" : "success"}>{o.paymentType}</s-badge>
+                    <s-badge tone={paymentMeta(o.paymentType).tone}>{paymentMeta(o.paymentType).short}</s-badge>
                   </s-table-cell>
                   <s-table-cell>{formatPKR(o.total)}</s-table-cell>
                   <s-table-cell>{(o.fulfillmentStatus ?? "—").replace(/_/g, " ").toLowerCase()}</s-table-cell>

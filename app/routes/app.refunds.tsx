@@ -6,11 +6,13 @@ import { Form, useFetcher, useLoaderData, useLocation } from "react-router";
 import type { Prisma } from "@prisma/client";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import { ExportCsvButton } from "../components/ExportCsvButton";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
-import { containsText } from "../services/search.server";
+import { refundsFilter } from "../services/tables.server";
 import { REASON_CATEGORIES, reasonLabel } from "../lib/reasons";
-import { dateRangeFromParams, formatDate, formatPKR } from "../lib/format";
+import { paymentMeta } from "../lib/payments";
+import { formatDate, formatPKR } from "../lib/format";
 
 const PAGE_SIZE = 50;
 
@@ -18,17 +20,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
   const sp = new URL(request.url).searchParams;
-  const range = dateRangeFromParams(sp, 30);
-  const category = sp.get("category") ?? "";
-  const q = (sp.get("q") ?? "").trim();
+  const { range, category, q, inRange, where } = refundsFilter(shop, sp);
   const page = Math.max(1, parseInt(sp.get("page") ?? "1", 10) || 1);
-
-  const inRange: Prisma.RefundWhereInput = { order: { shop }, createdAt: { gte: range.gte, lte: range.lte } };
-  const and: Prisma.RefundWhereInput[] = [inRange];
-  if (category === "none") and.push({ reasonCategory: null });
-  else if (category) and.push({ reasonCategory: category });
-  if (q) and.push({ order: { name: containsText(q) } });
-  const where: Prisma.RefundWhereInput = { AND: and };
 
   const ordersInRange: Prisma.OrderWhereInput = { shop, createdAt: { gte: range.gte, lte: range.lte } };
 
@@ -147,6 +140,7 @@ export default function Refunds() {
 
   return (
     <s-page heading="Refunds" inlineSize="large">
+      <ExportCsvButton table="refunds" />
       <s-section heading="Filters">
         <Form method="get" action="/app/refunds">
           <s-grid gridTemplateColumns="repeat(auto-fit, minmax(170px, 1fr))" gap="base" alignItems="end">
@@ -230,7 +224,7 @@ export default function Refunds() {
             {refunds.map((r) => (
               <s-table-row key={r.id}>
                 <s-table-cell>
-                  <s-link href={`/app/orders/${r.orderLegacyId}`}>{r.orderName}</s-link> <s-badge>{r.paymentType}</s-badge>
+                  <s-link href={`/app/orders/${r.orderLegacyId}`}>{r.orderName}</s-link> <s-badge>{paymentMeta(r.paymentType).short}</s-badge>
                 </s-table-cell>
                 <s-table-cell>{formatDate(r.createdAt, true)}</s-table-cell>
                 <s-table-cell>{formatPKR(r.amount)}</s-table-cell>

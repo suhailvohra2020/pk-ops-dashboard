@@ -13,6 +13,7 @@ import { refreshShipmentPayment } from "../services/payments.server";
 import { courierName } from "../lib/couriers";
 import { statusMeta } from "../lib/status";
 import { reasonLabel } from "../lib/reasons";
+import { paymentMeta } from "../lib/payments";
 import { formatDate, formatPKR } from "../lib/format";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
@@ -132,7 +133,7 @@ export default function OrderDetail() {
       <s-section heading="Summary">
         <s-stack direction="inline" gap="base">
           <s-badge tone={st.tone}>{st.label}</s-badge>
-          <s-badge tone={order.paymentType === "COD" ? "warning" : "success"}>{order.paymentType}</s-badge>
+          <s-badge tone={paymentMeta(order.paymentType).tone}>{paymentMeta(order.paymentType).label}</s-badge>
           {order.cancelledAt ? <s-badge tone="critical">Cancelled {formatDate(order.cancelledAt)}</s-badge> : null}
           <s-text>Placed {formatDate(order.createdAt, true)}</s-text>
           <s-text>Payment: {order.financialStatus ?? "—"}</s-text>

@@ -7,15 +7,12 @@ import db from "../../db.server";
 import { detectCourier } from "../../lib/couriers";
 import { money, normalizeCity, phoneDigits } from "../../lib/format";
 import { fromShopifyFulfillmentStatus } from "../../lib/status";
+import { paymentTypeFrom } from "../../lib/payments";
 import { gql, type AdminClient } from "./graphql.server";
 import { ORDERS_PAGE_QUERY, ORDER_BY_ID_QUERY } from "./queries";
 import { orderNeedsDetails, syncOrderDetails } from "./orderDetails.server";
 
-const COD_PATTERN = /cash\s*on\s*delivery|\bcod\b/i;
-
-export function paymentTypeFrom(gateways: string[] | null | undefined): "COD" | "PREPAID" {
-  return (gateways ?? []).some((g) => COD_PATTERN.test(g)) ? "COD" : "PREPAID";
-}
+export { paymentTypeFrom } from "../../lib/payments";
 
 function amt(set: any): number {
   return money(set?.shopMoney?.amount);

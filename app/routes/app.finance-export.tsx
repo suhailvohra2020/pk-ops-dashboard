@@ -24,7 +24,7 @@ const ORDER_COLUMNS: { key: keyof OrderRow; header: string; money?: boolean }[] 
   { key: "returnCharges", header: "Return charges", money: true },
   { key: "codFees", header: "COD fees", money: true },
   { key: "refunds", header: "Refunds", money: true },
-  { key: "profit", header: "Profit", money: true },
+  { key: "profit", header: "Estimated earnings", money: true },
   { key: "missingCostUnits", header: "Units without cost" },
 ];
 
@@ -72,6 +72,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     ["Costs included in profit", included],
     ["Gross sales", s.grossSales, true],
     ["Discounts", s.discounts, true],
+    ["Shipping collected (delivery fees customers paid)", s.shippingCollected, true],
+    ["COD fee collected (COD-fee lines, e.g. Releasit)", s.codFeeCollected, true],
     ["Net sales", s.netSales, true],
     ["Net delivered sales", s.netDeliveredSales, true],
     ["COGS", s.cogs, true],
@@ -79,7 +81,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     ["Return charges", s.returnCharges, true],
     ["COD fees", s.codFees, true],
     ["Refunds (on counted sales)", s.refunds, true],
-    ["Net profit", s.profit, true],
+    ["Estimated earnings", s.profit, true],
     ["Cancelled order value", s.cancelledValue, true],
     ["Refunded value (all orders in period)", s.refundedValue, true],
     ["Orders placed", f.counts.placed],
@@ -90,6 +92,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     ["Orders returned (RTO)", f.counts.returned],
     ["Orders refunded", f.counts.refunded],
     ["Units sold without a product cost", s.missingCostUnits],
+    ["COD delivered (value)", f.cod.deliveredValue, true],
+    ["COD received", f.cod.receivedValue, true],
+    ["COD pending (cash still with courier)", f.cod.pendingValue, true],
+    ["Bank Deposit orders (value)", f.bank.value, true],
+    ["Bank Deposit received (marked Paid)", f.bank.receivedValue, true],
+    ["Bank Deposit pending", f.bank.pendingValue, true],
+    ...f.cancelReasons.map((c): [string, number, boolean] => [`Cancelled: ${c.reason} (${c.orders} orders)`, c.value, true]),
   ];
   for (const [k, v, money] of lines) {
     const row = sum.addRow({ k, v });
@@ -128,7 +137,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       { header: "COGS", key: "cogs", width: 14, style: { numFmt: MONEY } },
       { header: "Courier charges", key: "charges", width: 15, style: { numFmt: MONEY } },
       { header: "Refunds", key: "refunds", width: 12, style: { numFmt: MONEY } },
-      { header: "Profit", key: "profit", width: 14, style: { numFmt: MONEY } },
+      { header: "Earnings", key: "profit", width: 14, style: { numFmt: MONEY } },
+      { header: "COD received", key: "codReceived", width: 14, style: { numFmt: MONEY } },
+      { header: "COD pending", key: "codPending", width: 14, style: { numFmt: MONEY } },
     ];
     header(ws);
     for (const g of list) ws.addRow(g);

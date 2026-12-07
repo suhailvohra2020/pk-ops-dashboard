@@ -4,12 +4,15 @@ import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "re
 import { Form, useFetcher, useLoaderData, useLocation } from "react-router";
 import type { Prisma } from "@prisma/client";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import { ExportCsvButton } from "../components/ExportCsvButton";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { syncRtoReturns } from "../services/returns.server";
+import { returnsFilter } from "../services/tables.server";
 import { courierName } from "../lib/couriers";
 import { statusMeta } from "../lib/status";
-import { dateRangeFromParams, formatDate, formatPKR } from "../lib/format";
+import { paymentMeta } from "../lib/payments";
+import { formatDate, formatPKR } from "../lib/format";
 
 const PAGE_SIZE = 50;
 
@@ -27,16 +30,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   await syncRtoReturns(shop); // make sure every RTO shipment has a return row
 
   const sp = new URL(request.url).searchParams;
-  const range = dateRangeFromParams(sp, 90);
-  const source = sp.get("source") ?? "";
-  const pending = sp.get("pending") === "1";
+  const { range, source, pending, inRange, where } = returnsFilter(shop, sp);
   const page = Math.max(1, parseInt(sp.get("page") ?? "1", 10) || 1);
-
-  const inRange: Prisma.ReturnWhereInput = { order: { shop }, startedAt: { gte: range.gte, lte: range.lte } };
-  const and: Prisma.ReturnWhereInput[] = [inRange];
-  if (source) and.push({ source });
-  if (pending) and.push({ source: "COURIER_RTO", receivedBack: false });
-  const where: Prisma.ReturnWhereInput = { AND: and };
 
   const shipmentsInRange: Prisma.ShipmentWhereInput = { order: { shop }, bookedAt: { gte: range.gte, lte: range.lte } };
 
@@ -153,6 +148,7 @@ export default function Returns() {
 
   return (
     <s-page heading="Returns" inlineSize="large">
+      <ExportCsvButton table="returns" />
       {summary.rtoNotReceived > 0 ? (
         <s-banner tone="warning" heading={`${summary.rtoNotReceived} RTO parcel(s) not confirmed as received`}>
           The courier says these were returned to you. Check them in and mark them received, so nothing goes missing.{" "}
@@ -221,7 +217,7 @@ export default function Returns() {
                     <s-text color="subdued">
                       {" "}
                       {r.customerName ?? ""}
-                      {r.city ? `, ${r.city}` : ""} · {r.paymentType} {formatPKR(r.orderTotal)}
+                      {r.city ? `, ${r.city}` : ""} · {paymentMeta(r.paymentType).short} {formatPKR(r.orderTotal)}
                     </s-text>
                   </s-table-cell>
                   <s-table-cell>

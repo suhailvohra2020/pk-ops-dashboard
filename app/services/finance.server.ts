@@ -17,6 +17,16 @@ import { courierName } from "../lib/couriers";
 import { TIMEZONE } from "../lib/format";
 import { shipmentMoney, RTO_STATUSES } from "./charges.server";
 import { loadCostLookup } from "./costs.server";
+import { bankDepositReceived, isCodFeeLine } from "../lib/payments";
+
+const CANCEL_REASONS: Record<string, string> = {
+  CUSTOMER: "Customer changed or cancelled order",
+  INVENTORY: "Items unavailable / out of stock",
+  FRAUD: "Fraudulent order",
+  DECLINED: "Payment declined",
+  STAFF: "Staff error",
+  OTHER: "Other",
+};
 
 import { COMPONENTS, type Toggles } from "../lib/financeComponents";
 export { COMPONENTS, type ComponentKey, type Toggles } from "../lib/financeComponents";
@@ -50,8 +60,8 @@ export type OrderRow = {
   missingCostUnits: number;
 };
 
-type Group = { key: string; label: string; orders: number; delivered: number; returned: number; sales: number; cogs: number; charges: number; refunds: number; profit: number };
-const newGroup = (key: string, label: string): Group => ({ key, label, orders: 0, delivered: 0, returned: 0, sales: 0, cogs: 0, charges: 0, refunds: 0, profit: 0 });
+type Group = { key: string; label: string; orders: number; delivered: number; returned: number; sales: number; cogs: number; charges: number; refunds: number; profit: number; codReceived: number; codPending: number };
+const newGroup = (key: string, label: string): Group => ({ key, label, orders: 0, delivered: 0, returned: 0, sales: 0, cogs: 0, charges: 0, refunds: 0, profit: 0, codReceived: 0, codPending: 0 });
 
 export async function computeFinance(shop: string, from: Date, to: Date, toggles: Toggles, fromDay: string, toDay: string) {
   const [orders, accounts, costOf] = await Promise.all([
@@ -60,9 +70,10 @@ export async function computeFinance(shop: string, from: Date, to: Date, toggles
       orderBy: { createdAt: "asc" },
       select: {
         legacyId: true, name: true, createdAt: true, city: true, paymentType: true, courierCode: true, trackingNumber: true,
-        deliveryStatus: true, fulfillmentStatus: true, cancelledAt: true, total: true, currentTotal: true, tax: true, discounts: true, refunded: true,
+        deliveryStatus: true, fulfillmentStatus: true, cancelledAt: true, cancelReason: true, financialStatus: true,
+        total: true, currentTotal: true, tax: true, discounts: true, refunded: true, shippingCharged: true,
         lineItems: { select: { variantId: true, productId: true, sku: true, title: true, variantTitle: true, quantity: true, currentQuantity: true, unitPrice: true, totalDiscount: true } },
-        shipments: { select: { status: true, codAmount: true, shippingCharge: true, returnCharge: true, codFee: true, courierCode: true } },
+        shipments: { select: { status: true, codAmount: true, shippingCharge: true, returnCharge: true, codFee: true, courierCode: true, codPaid: true } },
         refunds: { select: { amount: true } },
       },
     }),
@@ -74,7 +85,14 @@ export async function computeFinance(shop: string, from: Date, to: Date, toggles
   const sum = {
     grossSales: 0, discounts: 0, netSales: 0, netDeliveredSales: 0, cogs: 0, shipping: 0, returnCharges: 0, codFees: 0, refunds: 0, profit: 0,
     cancelledValue: 0, refundedValue: 0, missingCostUnits: 0, estimatedCharges: 0,
+    shippingCollected: 0, // delivery fees customers paid (non-cancelled orders)
+    codFeeCollected: 0, // COD-fee lines added by a COD app such as Releasit (non-cancelled orders)
   };
+  // Cash on Delivery: delivered COD parcels, split by whether the courier has paid you yet.
+  const cod = { deliveredOrders: 0, deliveredValue: 0, receivedOrders: 0, receivedValue: 0, pendingOrders: 0, pendingValue: 0 };
+  // Bank Deposit orders (non-cancelled): "received" once marked Paid in Shopify.
+  const bank = { orders: 0, value: 0, receivedOrders: 0, receivedValue: 0, pendingOrders: 0, pendingValue: 0 };
+  const cancelReasons = new Map<string, { reason: string; orders: number; value: number }>();
   const counts = { placed: 0, fulfilled: 0, delivered: 0, inTransit: 0, cancelled: 0, returned: 0, refunded: 0, earned: 0 };
   const byCourier = new Map<string, Group>();
   const byCity = new Map<string, Group>();
@@ -105,26 +123,64 @@ export async function computeFinance(shop: string, from: Date, to: Date, toggles
     if (o.refunded > 0) counts.refunded++;
     if (earned) counts.earned++;
 
-    const gross = cancelled ? 0 : o.lineItems.reduce((a, li) => a + li.unitPrice * li.quantity, 0);
+    const productLines = o.lineItems.filter((li) => !isCodFeeLine(li.title));
+    const gross = cancelled ? 0 : productLines.reduce((a, li) => a + li.unitPrice * li.quantity, 0);
     const discounts = cancelled ? 0 : o.discounts;
     const refunds = o.refunds.reduce((a, r) => a + r.amount, 0);
-    if (cancelled) sum.cancelledValue += o.total;
+    if (cancelled) {
+      sum.cancelledValue += o.total;
+      const reason = CANCEL_REASONS[o.cancelReason ?? ""] ?? (o.cancelReason || "No reason given");
+      const c = cancelReasons.get(reason) ?? { reason, orders: 0, value: 0 };
+      c.orders++;
+      c.value += o.total;
+      cancelReasons.set(reason, c);
+    } else {
+      sum.shippingCollected += o.shippingCharged;
+      sum.codFeeCollected += o.lineItems
+        .filter((li) => isCodFeeLine(li.title))
+        .reduce((a, li) => a + li.unitPrice * li.currentQuantity, 0);
+      if (o.paymentType === "BANK_DEPOSIT") {
+        const received = bankDepositReceived(o.financialStatus);
+        bank.orders++;
+        bank.value += o.total;
+        if (received) {
+          bank.receivedOrders++;
+          bank.receivedValue += o.total;
+        } else {
+          bank.pendingOrders++;
+          bank.pendingValue += o.total;
+        }
+      }
+    }
     sum.refundedValue += refunds;
 
     // Courier charges for every shipment of the order (RTO shipping is a real cost).
-    let shipping = 0, returnCharges = 0, codFees = 0;
+    let shipping = 0, returnCharges = 0, codFees = 0, codReceived = 0, codPending = 0;
     for (const s of o.shipments) {
       const m = shipmentMoney(s, o, defaults.get(s.courierCode));
       shipping += m.shipping;
       returnCharges += m.returnCharge;
       codFees += m.codFee;
       if (m.estimated) sum.estimatedCharges++;
+      if (m.collected > 0) {
+        if (s.codPaid) codReceived += m.collected;
+        else codPending += m.collected;
+      }
+    }
+    if (codReceived + codPending > 0) {
+      cod.deliveredOrders++;
+      cod.deliveredValue += codReceived + codPending;
+      if (codPending > 0) {
+        cod.pendingOrders++;
+        cod.pendingValue += codPending;
+      } else cod.receivedOrders++;
+      cod.receivedValue += codReceived;
     }
 
     let netDelivered = 0, cogs = 0, missingCostUnits = 0;
     if (earned) {
       netDelivered = o.total - o.tax;
-      for (const li of o.lineItems) {
+      for (const li of productLines) {
         const qty = li.currentQuantity;
         if (qty <= 0) continue;
         const cost = costOf(li.variantId, li.sku);
@@ -163,6 +219,8 @@ export async function computeFinance(shop: string, from: Date, to: Date, toggles
       g.charges += charges;
       g.refunds += toggles.refunds ? appliedRefunds : 0;
       g.profit += profit;
+      g.codReceived += codReceived;
+      g.codPending += codPending;
       map.set(key, g);
     };
     const courier = o.courierCode ?? "none";
@@ -171,7 +229,7 @@ export async function computeFinance(shop: string, from: Date, to: Date, toggles
 
     // Products (gross margin per product: sales after line discounts − cost; order-level costs not allocated)
     if (earned || returned) {
-      for (const li of o.lineItems) {
+      for (const li of productLines) {
         const key = li.productId ?? li.title;
         const p = products.get(key) ?? { key, title: li.title, units: 0, sales: 0, cogs: 0, profit: 0, returnedUnits: 0, missingCost: false };
         if (returned) p.returnedUnits += li.quantity;
@@ -224,13 +282,16 @@ export async function computeFinance(shop: string, from: Date, to: Date, toggles
   sum.netSales = sum.grossSales - sum.discounts;
   const round = <T extends Record<string, number>>(obj: T) =>
     Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, r2(v)])) as T;
-  const groupOut = (g: Group) => ({ ...round({ sales: g.sales, cogs: g.cogs, charges: g.charges, refunds: g.refunds, profit: g.profit }), key: g.key, label: g.label, orders: g.orders, delivered: g.delivered, returned: g.returned, rtoRate: g.delivered + g.returned > 0 ? (g.returned / (g.delivered + g.returned)) * 100 : 0 });
+  const groupOut = (g: Group) => ({ ...round({ sales: g.sales, cogs: g.cogs, charges: g.charges, refunds: g.refunds, profit: g.profit, codReceived: g.codReceived, codPending: g.codPending }), key: g.key, label: g.label, orders: g.orders, delivered: g.delivered, returned: g.returned, rtoRate: g.delivered + g.returned > 0 ? (g.returned / (g.delivered + g.returned)) * 100 : 0 });
   const productList = [...products.values()].map((p) => ({ ...p, sales: r2(p.sales), cogs: r2(p.cogs), profit: r2(p.profit), margin: p.sales > 0 ? (p.profit / p.sales) * 100 : 0 }));
   const sold = productList.filter((p) => p.units > 0);
 
   return {
     summary: round(sum),
     counts,
+    cod: round(cod),
+    bank: round(bank),
+    cancelReasons: [...cancelReasons.values()].map((c) => ({ ...c, value: r2(c.value) })).sort((a, b) => b.orders - a.orders),
     margin: sum.netDeliveredSales > 0 ? (sum.profit / sum.netDeliveredSales) * 100 : 0,
     byCourier: [...byCourier.values()].map(groupOut).sort((a, b) => b.orders - a.orders),
     byCity: [...byCity.values()].map(groupOut).sort((a, b) => b.orders - a.orders),

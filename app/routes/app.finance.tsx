@@ -32,6 +32,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const range = dateRangeFromParams(sp, 30);
   const toggles = togglesFromParams(sp);
   const f = await computeFinance(session.shop, range.gte, range.lte, toggles, range.from, range.to);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { rows: _rows, products: _products, ...rest } = f; // rows are only needed for export
   return { range: { from: range.from, to: range.to }, toggles, presets: presets(), ...rest };
 };
@@ -48,7 +49,7 @@ function Tile({ label, value, note, strong }: { label: string; value: string; no
   );
 }
 
-function GroupTable({ rows, first }: { rows: { key: string; label: string; orders: number; delivered: number; returned: number; rtoRate: number; sales: number; cogs: number; charges: number; refunds: number; profit: number }[]; first: string }) {
+function GroupTable({ rows, first, showCod }: { rows: { key: string; label: string; orders: number; delivered: number; returned: number; rtoRate: number; sales: number; cogs: number; charges: number; refunds: number; profit: number; codReceived: number; codPending: number }[]; first: string; showCod?: boolean }) {
   return (
     <s-table>
       <s-table-header-row>
@@ -61,7 +62,9 @@ function GroupTable({ rows, first }: { rows: { key: string; label: string; order
         <s-table-header format="currency">COGS</s-table-header>
         <s-table-header format="currency">Courier charges</s-table-header>
         <s-table-header format="currency">Refunds</s-table-header>
-        <s-table-header format="currency">Profit</s-table-header>
+        <s-table-header format="currency">Earnings</s-table-header>
+        {showCod ? <s-table-header format="currency">COD received</s-table-header> : null}
+        {showCod ? <s-table-header format="currency">COD pending</s-table-header> : null}
       </s-table-header-row>
       <s-table-body>
         {rows.map((g) => (
@@ -76,6 +79,8 @@ function GroupTable({ rows, first }: { rows: { key: string; label: string; order
             <s-table-cell>{formatPKR(g.charges)}</s-table-cell>
             <s-table-cell>{formatPKR(g.refunds)}</s-table-cell>
             <s-table-cell>{g.profit < 0 ? <s-text tone="critical">{formatPKR(g.profit)}</s-text> : formatPKR(g.profit)}</s-table-cell>
+            {showCod ? <s-table-cell>{formatPKR(g.codReceived)}</s-table-cell> : null}
+            {showCod ? <s-table-cell>{formatPKR(g.codPending)}</s-table-cell> : null}
           </s-table-row>
         ))}
       </s-table-body>
@@ -179,13 +184,17 @@ export default function Finance() {
         <s-grid gridTemplateColumns="repeat(auto-fit, minmax(170px, 1fr))" gap="base">
           <Tile label="Gross sales" value={formatPKR(s.grossSales)} />
           <Tile label="Discounts" value={formatPKR(s.discounts)} />
+          <Tile label="Shipping collected" value={formatPKR(s.shippingCollected)} note="delivery fees customers paid" />
+          {s.codFeeCollected > 0 ? <Tile label="COD fee collected" value={formatPKR(s.codFeeCollected)} note="COD-fee lines (e.g. Releasit)" /> : null}
+          <Tile label="Refunds" value={formatPKR(s.refundedValue)} note="all refunds on these orders" />
+          <Tile label="Cancelled value" value={formatPKR(s.cancelledValue)} note={`${counts.cancelled} orders`} />
           <Tile label="Net sales" value={formatPKR(s.netSales)} note="gross − discounts, non-cancelled" />
           <Tile label="Net delivered sales" value={formatPKR(s.netDeliveredSales)} note={`${counts.earned} orders counted as sales`} />
-          <Tile label="Net profit" value={formatPKR(s.profit)} note={`${d.margin.toFixed(1)}% of delivered sales`} strong />
+          <Tile label="Estimated earnings" value={formatPKR(s.profit)} note={`${d.margin.toFixed(1)}% of delivered sales`} strong />
         </s-grid>
         <s-box paddingBlockStart="base">
           <s-paragraph>
-            <s-text type="strong">Net profit</s-text> = Net delivered sales {formatPKR(s.netDeliveredSales)}
+            <s-text type="strong">Estimated earnings</s-text> = Net delivered sales {formatPKR(s.netDeliveredSales)}
             {minus("cogs", "COGS", s.cogs)}
             {minus("shipping", "shipping", s.shipping)}
             {minus("returns", "return charges", s.returnCharges)}
@@ -193,9 +202,52 @@ export default function Finance() {
             {minus("refunds", "refunds", s.refunds)} = <s-text type="strong">{formatPKR(s.profit)}</s-text>
           </s-paragraph>
           <s-text color="subdued">
-            &quot;Counted as sales&quot; = COD orders delivered + prepaid orders shipped and not returned. Courier charges include RTO parcels (a real loss).
+            &quot;Counted as sales&quot; = COD orders delivered + Bank Deposit / prepaid orders shipped and not returned. Net delivered sales include the shipping and COD fees the customer paid. Courier charges include RTO parcels (a real loss).
             {s.estimatedCharges ? ` ${s.estimatedCharges} shipment charges are estimates from your default rates.` : ""}
           </s-text>
+        </s-box>
+      </s-section>
+
+      <s-section heading="Payments received vs pending">
+        <s-grid gridTemplateColumns="repeat(auto-fit, minmax(180px, 1fr))" gap="base">
+          <Tile label="COD delivered" value={formatPKR(d.cod.deliveredValue)} note={`${d.cod.deliveredOrders} orders`} />
+          <Tile label="COD received" value={formatPKR(d.cod.receivedValue)} note="courier has paid you" />
+          <Tile label="COD pending" value={formatPKR(d.cod.pendingValue)} note={`${d.cod.pendingOrders} delivered orders, cash still with courier`} strong />
+          <Tile label="Bank Deposit orders" value={formatPKR(d.bank.value)} note={`${d.bank.orders} orders (not cancelled)`} />
+          <Tile label="Bank Deposit received" value={formatPKR(d.bank.receivedValue)} note={`${d.bank.receivedOrders} marked Paid in Shopify`} />
+          <Tile label="Bank Deposit pending" value={formatPKR(d.bank.pendingValue)} note={`${d.bank.pendingOrders} not marked Paid yet`} />
+        </s-grid>
+        <s-box paddingBlockStart="base">
+          <s-text color="subdued">
+            COD amounts are what the customer pays (courier&apos;s figure, else the order total). &quot;Received&quot; = the courier&apos;s payment API or your
+            settlement CSV shows it as paid. See Couriers → Reconciliation for unpaid parcels.
+          </s-text>
+        </s-box>
+      </s-section>
+
+      <s-section heading={`Cancelled orders: ${counts.cancelled} (${formatPKR(s.cancelledValue)})`}>
+        {d.cancelReasons.length === 0 ? (
+          <s-paragraph>No cancelled orders in this period.</s-paragraph>
+        ) : (
+          <s-table>
+            <s-table-header-row>
+              <s-table-header listSlot="primary">Reason (from Shopify)</s-table-header>
+              <s-table-header format="numeric">Orders</s-table-header>
+              <s-table-header format="currency">Value</s-table-header>
+            </s-table-header-row>
+            <s-table-body>
+              {d.cancelReasons.map((c) => (
+                <s-table-row key={c.reason}>
+                  <s-table-cell>{c.reason}</s-table-cell>
+                  <s-table-cell>{c.orders}</s-table-cell>
+                  <s-table-cell>{formatPKR(c.value)}</s-table-cell>
+                </s-table-row>
+              ))}
+            </s-table-body>
+          </s-table>
+        )}
+        <s-box paddingBlockStart="small-200">
+          <s-link href={`/app/orders?status=CANCELLED&from=${range.from}&to=${range.to}`}>See the cancelled orders</s-link>
         </s-box>
       </s-section>
 
@@ -250,7 +302,7 @@ export default function Finance() {
       </s-section>
 
       <s-section heading="By courier" padding="none">
-        <GroupTable rows={d.byCourier} first="Courier" />
+        <GroupTable rows={d.byCourier} first="Courier" showCod />
       </s-section>
 
       <s-section heading="By city (top 30)" padding="none">

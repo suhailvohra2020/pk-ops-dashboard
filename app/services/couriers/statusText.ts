@@ -22,7 +22,7 @@ export function mapStatusText(text: string | null | undefined, code?: string | n
 /** "1,234.50", "Rs. 1200", 1200 -> number; empty/invalid -> null */
 export function parseAmount(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
-  const n = typeof v === "number" ? v : Number(String(v).replace(/[^0-9.\-]/g, ""));
+  const n = typeof v === "number" ? v : Number(String(v).replace(/[^0-9.-]/g, ""));
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 

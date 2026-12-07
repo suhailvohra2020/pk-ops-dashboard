@@ -8,7 +8,7 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = "file:dev.sqlite"
+  url      = env("DATABASE_URL") // .env: file:dev.sqlite (testing) / .env.production: file:prod.sqlite (live)
 }
 
 // ---------- From the Shopify template (do not change) ----------

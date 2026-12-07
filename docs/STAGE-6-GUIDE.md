@@ -32,6 +32,14 @@ This guide takes the app from your computer to a server that runs 24/7, then ins
 
 ---
 
+## ⭐ Your setup: app and store in the same organization ("Tracking Portal")
+Your real store is listed in the same Dev Dashboard organization as the app, so the steps below get simpler. Per Shopify's docs:
+- **Step 2:** create the production app in **Tracking Portal** too. When `config:link` asks for a name, use e.g. `PK Ops Dashboard`, and use `production` as the file name.
+- **Step 6.2 (Read all orders):** **skip it.** No approval is needed for apps used on stores in their own organization. `read_all_orders` is already in the scopes.
+- **Step 7 (IP allowlist):** **optional.** It's only required for stores *outside* the app's organization, but still recommended for security, and quick to set up.
+- **Step 8 (install):** **don't** use Custom distribution. In the Dev Dashboard, open **Apps → PK Ops Dashboard → Installs card → Install app**, pick your real store, then **Install**.
+- **Step 6.1 (customer data):** still fill in the protected customer data form. If names, phones or addresses show as empty after installing, check that form first.
+
 ## Important Shopify rules (checked in Shopify's official docs, December 2026)
 1. **IP allowlist required.** Since **20 Nov 2026**, a custom app needs an **IP allowlist** before it can be installed on a store outside your developer organization, and your live store is outside it. Render gives your service fixed outbound IP ranges, so you allowlist those (step 7).
 2. **Customer data is available.** For **custom-distribution apps**, customer names, phones and addresses (protected customer data, level 2) are "always available". There's no review like public apps have.

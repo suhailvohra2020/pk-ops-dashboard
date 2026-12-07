@@ -25,7 +25,7 @@ services:
       - key: SHOPIFY_APP_URL # e.g. https://pk-ops-dashboard.onrender.com
         sync: false
       - key: SCOPES
-        value: read_orders,read_customers,read_products,read_inventory,read_fulfillments,read_returns,read_merchant_managed_fulfillment_orders
+        value: read_orders,read_all_orders,read_customers,read_products,read_inventory,read_fulfillments,read_returns,read_merchant_managed_fulfillment_orders
       - key: ENCRYPTION_KEY # 32 random bytes, base64 (see docs/STAGE-6-GUIDE.md)
         sync: false
       - key: CRON_SECRET

@@ -22,14 +22,12 @@ Fill in these two lines, then save. Don't change anything else.
 
 `SHOPIFY_APP_URL=` stays empty until the tunnel address exists (step 2).
 
-## Step 2 — Tunnel (permanent public address)
-Which tunnel you use is still to be decided with Claude. Claude will add the exact commands here.
-- **Tailscale Funnel:** free, needs no domain. Your address looks like `https://your-pc.your-tailnet.ts.net`.
-- **Cloudflare Tunnel:** free, but needs **your own domain** managed by Cloudflare. Your address looks like `https://app.yourdomain.com`.
-
-After the tunnel works:
-- Put its address in `SHOPIFY_APP_URL=` in `.env.production`.
-- Claude updates `shopify.app.production.toml` and deploys the new app version.
+## Step 2 — Tunnel: ✅ done (Tailscale Funnel)
+- Public address: **https://desktop-c4s3q8s.tailbe04e7.ts.net**. It forwards to `http://127.0.0.1:3000` on this PC.
+- Already set in `.env.production` (`SHOPIFY_APP_URL`) and in `shopify.app.production.toml`, and deployed to Shopify (version `tracking-number-3-3`).
+- Tailscale runs as a Windows service, and Funnel was started with `--bg`, so **both come back automatically after a restart**. Keep the Tailscale app logged in.
+- Check it: `& "C:\Program Files\Tailscale	ailscale.exe" funnel status`
+- Switch it off: `& "C:\Program Files\Tailscale	ailscale.exe" funnel --https=443 off`
 
 ## Step 3 — Start the app and make it auto-start
 Test it once in a terminal (you'll see "Starting PK Ops Dashboard…"; stop it with Ctrl+C):

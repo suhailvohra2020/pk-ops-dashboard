@@ -7,7 +7,9 @@ services:
     name: pk-ops-dashboard
     runtime: docker
     region: singapore
-    plan: starter # always-on, 1 instance (needed for the built-in scheduler)
+    # TESTING on Render's free plan: sleeps after ~15 min idle, so background sync pauses while asleep.
+    # For real use change to:  plan: starter   (always on, needed for the 15-minute background sync)
+    plan: free
     healthCheckPath: /healthz
     envVars:
       - key: NODE_ENV
@@ -38,7 +40,8 @@ services:
 databases:
   - name: pk-ops-db
     region: singapore
-    plan: basic-256mb
+    # TESTING: free database expires after ~30 days (data deleted). For real use: plan: basic-256mb
+    plan: free
     databaseName: pkops
     user: pkops
     ipAllowList: [] # only Render services can connect

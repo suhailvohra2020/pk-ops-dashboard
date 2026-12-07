@@ -50,6 +50,5 @@ api_version = "2027-01"
   ]
 
 [build]
-include_config_on_deploy = true
 # Never let local development change the live app's URLs.
 automatically_update_urls_on_dev = false

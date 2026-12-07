@@ -34,8 +34,8 @@ This guide takes the app from your computer to a server that runs 24/7, then ins
 
 ## ⭐ Your setup: app and store in the same organization ("Tracking Portal")
 Your real store is listed in the same Dev Dashboard organization as the app, so the steps below get simpler. Per Shopify's docs:
-- **Step 2:** create the production app in **Tracking Portal** too. When `config:link` asks for a name, use e.g. `PK Ops Dashboard`, and use `production` as the file name.
-- **Step 6.2 (Read all orders):** **skip it.** No approval is needed for apps used on stores in their own organization. `read_all_orders` is already in the scopes.
+- **Step 2: ✅ done.** The production app **"Tracking Number 3"** is in **Tracking Portal**, and its settings are in `shopify.app.production.toml` (permissions, webhooks, and automatic address changes switched off). Get its keys with `npm.cmd run shopify -- app env show --config production`.
+- **Step 6.2 (Read all orders):** **still needed.** Shopify's docs suggest no approval is needed in your own organization, but Shopify rejected `read_all_orders` when the app was created, so request it in the Dev Dashboard first and add it only after approval.
 - **Step 7 (IP allowlist):** **optional.** It's only required for stores *outside* the app's organization, but still recommended for security, and quick to set up.
 - **Step 8 (install):** **don't** use Custom distribution. In the Dev Dashboard, open **Apps → PK Ops Dashboard → Installs card → Install app**, pick your real store, then **Install**.
 - **Step 6.1 (customer data):** still fill in the protected customer data form. If names, phones or addresses show as empty after installing, check that form first.

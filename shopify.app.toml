@@ -8,10 +8,10 @@ name = "pk-ops-dashboard"
 [access_scopes]
 # Read-only: this app never changes anything in your store.
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-# read_all_orders = orders older than 60 days. This app belongs to the same organization as the store
-# ("Tracking Portal"), and Shopify's docs say no approval is needed in that case. If a deploy ever fails
-# with an "app_access" error on scopes, remove read_all_orders and request it in the Dev Dashboard.
-scopes = "read_orders,read_all_orders,read_customers,read_products,read_inventory,read_fulfillments,read_returns,read_merchant_managed_fulfillment_orders"
+# read_all_orders (orders older than 60 days) is NOT listed: Shopify rejected it when creating the app
+# (error "read_all_orders"), so it needs approval first: Dev Dashboard -> app -> Settings -> Access requests
+# -> Read all orders -> Request access. Add it here (and to SCOPES on Render) only after approval.
+scopes = "read_orders,read_customers,read_products,read_inventory,read_fulfillments,read_returns,read_merchant_managed_fulfillment_orders"
 
 [webhooks]
 api_version = "2027-01"

@@ -1,0 +1,55 @@
+# PRODUCTION app ("Tracking Number 3" in the Tracking Portal organization).
+# Used only for the live server on Render. Deploy changes with:  npm.cmd run deploy -- --config production
+# Local development uses shopify.app.toml (a separate app), so `npm run dev` never touches these URLs.
+
+client_id = "014c21a5e69e2e75e308399ff1eb3c83"
+# Replace with your real Render URL after the first deploy, then run the deploy command above.
+application_url = "https://pk-ops-dashboard.onrender.com"
+embedded = true
+name = "Tracking Number 3"
+
+[access_scopes]
+# Read-only: this app never changes anything in your store.
+# read_all_orders (orders older than 60 days) is NOT listed: Shopify requires approval first
+# (Dev Dashboard -> this app -> Settings -> Access requests -> Read all orders). Add it after approval.
+scopes = "read_orders,read_customers,read_products,read_inventory,read_fulfillments,read_returns,read_merchant_managed_fulfillment_orders"
+
+[auth]
+redirect_urls = [ "https://pk-ops-dashboard.onrender.com/auth/callback" ]
+
+[webhooks]
+api_version = "2027-01"
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+  # Handled by app/routes/webhooks.orders.tsx
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/orders"
+  topics = [
+    "orders/create",
+    "orders/updated",
+    "orders/cancelled",
+    "orders/delete",
+    "fulfillments/create",
+    "fulfillments/update",
+    "refunds/create",
+    "returns/request",
+    "returns/approve",
+    "returns/decline",
+    "returns/update",
+    "returns/process",
+    "returns/close",
+    "returns/reopen",
+    "returns/cancel",
+  ]
+
+[build]
+include_config_on_deploy = true
+# Never let local development change the live app's URLs.
+automatically_update_urls_on_dev = false
